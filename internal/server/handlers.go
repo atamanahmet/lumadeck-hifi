@@ -1,0 +1,246 @@
+package server
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/atamanahmet/lumadeck-hifi/internal/app"
+	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
+	"github.com/atamanahmet/lumadeck-hifi/internal/protocol"
+)
+
+func (s *Server) dispatch(line []byte, sub *app.Subscription) (reply []byte, after func()) {
+	req, perr := protocol.ParseRequest(line)
+	if perr != nil {
+		b, _ := protocol.FailReply(req.ID, perr)
+		return b, nil
+	}
+	result, after, perr := s.execute(req, sub)
+	if perr != nil {
+		b, _ := protocol.FailReply(req.ID, perr)
+		return b, nil
+	}
+	b, err := protocol.OKReply(req.ID, result)
+	if err != nil {
+		b, _ = protocol.FailReply(req.ID, &protocol.Error{Code: protocol.CodeInternal, Message: "internal error"})
+		return b, nil
+	}
+	return b, after
+}
+
+func (s *Server) execute(req protocol.Request, sub *app.Subscription) (any, func(), *protocol.Error) {
+	switch req.Cmd {
+	case "hello":
+		return protocol.HelloData{
+			Server:   protocol.ServerInfo{Name: s.opt.Name, Version: s.opt.Version},
+			Versions: []int{protocol.Version},
+		}, nil, nil
+	case "subscribe":
+		return s.subscribe(req, sub)
+	case "player.state":
+		return stateData(s.be.State()), nil, nil
+	case "player.play":
+		return s.play(req)
+	case "player.pause":
+		return state(s.be.Pause())
+	case "player.stop":
+		return state(s.be.Stop())
+	case "player.next":
+		return state(s.be.Next())
+	case "player.prev":
+		return state(s.be.Prev())
+	case "player.volume":
+		return s.volume(req)
+	case "player.shuffle":
+		return s.shuffle(req)
+	case "drive.eject":
+		if _, err := s.be.Eject(); err != nil {
+			return nil, nil, fail(err)
+		}
+		return struct{}{}, nil, nil
+	case "disc.get":
+		d, ok := s.be.Disc()
+		if !ok {
+			return nil, nil, fail(domain.ErrNoDisc)
+		}
+		return discData(&d), nil, nil
+	case "disc.cover":
+		if _, ok := s.be.Disc(); !ok {
+			return nil, nil, fail(domain.ErrNoDisc)
+		}
+		return nil, nil, &protocol.Error{Code: protocol.CodeNoCover, Message: "no cover for this disc"}
+	case "disc.select":
+		if _, ok := s.be.Disc(); !ok {
+			return nil, nil, fail(domain.ErrNoDisc)
+		}
+		return nil, nil, &protocol.Error{Code: protocol.CodeInvalidArgs, Message: "no choice is pending"}
+	}
+	return nil, nil, &protocol.Error{Code: protocol.CodeUnknownCommand, Message: fmt.Sprintf("unknown command %q", req.Cmd)}
+}
+
+func (s *Server) subscribe(req protocol.Request, sub *app.Subscription) (any, func(), *protocol.Error) {
+	var args protocol.SubscribeArgs
+	if perr := protocol.DecodeArgs(req.Args, &args); perr != nil {
+		return nil, nil, perr
+	}
+	topics := app.AllTopics
+	if args.Topics != nil {
+		topics = 0
+		for _, name := range *args.Topics {
+			switch name {
+			case protocol.TopicState:
+				topics |= app.TopicState
+			case protocol.TopicPosition:
+				topics |= app.TopicPosition
+			case protocol.TopicDisc:
+				topics |= app.TopicDisc
+			default:
+				return nil, nil, &protocol.Error{Code: protocol.CodeInvalidArgs, Message: fmt.Sprintf("unknown topic %q", name)}
+			}
+		}
+	}
+	return struct{}{}, func() { s.be.SetTopics(sub, topics) }, nil
+}
+
+func (s *Server) play(req protocol.Request) (any, func(), *protocol.Error) {
+	var args protocol.PlayArgs
+	if perr := protocol.DecodeArgs(req.Args, &args); perr != nil {
+		return nil, nil, perr
+	}
+	track := 0
+	if args.Track != nil {
+		if *args.Track < 1 {
+			return nil, nil, &protocol.Error{Code: protocol.CodeInvalidArgs, Message: "track starts at 1"}
+		}
+		track = *args.Track
+	}
+	return state(s.be.Play(track))
+}
+
+func (s *Server) volume(req protocol.Request) (any, func(), *protocol.Error) {
+	var args protocol.VolumeArgs
+	if perr := protocol.DecodeArgs(req.Args, &args); perr != nil {
+		return nil, nil, perr
+	}
+	if args.Level == nil {
+		return nil, nil, &protocol.Error{Code: protocol.CodeInvalidArgs, Message: "level is required"}
+	}
+	return state(s.be.SetVolume(*args.Level))
+}
+
+func (s *Server) shuffle(req protocol.Request) (any, func(), *protocol.Error) {
+	var args protocol.ShuffleArgs
+	if perr := protocol.DecodeArgs(req.Args, &args); perr != nil {
+		return nil, nil, perr
+	}
+	if args.Enabled == nil {
+		return nil, nil, &protocol.Error{Code: protocol.CodeInvalidArgs, Message: "enabled is required"}
+	}
+	return state(s.be.SetShuffle(*args.Enabled))
+}
+
+func state(st domain.State, err error) (any, func(), *protocol.Error) {
+	if err != nil {
+		return nil, nil, fail(err)
+	}
+	return stateData(st), nil, nil
+}
+
+func fail(err error) *protocol.Error {
+	code := codeOf(err)
+	if code == protocol.CodeInternal {
+		return &protocol.Error{Code: code, Message: "internal error"}
+	}
+	return &protocol.Error{Code: code, Message: err.Error()}
+}
+
+func codeOf(err error) string {
+	switch {
+	case errors.Is(err, domain.ErrNoDisc):
+		return protocol.CodeNoDisc
+	case errors.Is(err, domain.ErrNoSuchTrack):
+		return protocol.CodeNoSuchTrack
+	case errors.Is(err, domain.ErrBusy):
+		return protocol.CodeBusy
+	case errors.Is(err, domain.ErrDriveLost):
+		return protocol.CodeDriveLost
+	case errors.Is(err, domain.ErrDriveNotAnswering):
+		return protocol.CodeDriveNotAnswering
+	case errors.Is(err, domain.ErrPlayerUnavailable):
+		return protocol.CodePlayerUnavailable
+	case errors.Is(err, domain.ErrInvalidVolume):
+		return protocol.CodeInvalidArgs
+	}
+	return protocol.CodeInternal
+}
+
+func stateData(st domain.State) protocol.StateData {
+	d := protocol.StateData{
+		Status:     statusName(st.Status),
+		PositionMS: st.Position.Milliseconds(),
+		Volume:     st.Volume,
+		Shuffle:    st.Shuffle,
+		Drive:      driveName(st.Drive),
+	}
+	if st.Track > 0 {
+		d.Track = &st.Track
+	}
+	if st.DiscID != "" {
+		d.DiscID = &st.DiscID
+	}
+	if st.Err != nil {
+		d.Error = &protocol.ErrorData{Code: codeOf(st.Err), Message: st.Err.Error()}
+	}
+	return d
+}
+
+func statusName(s domain.Status) string {
+	switch s {
+	case domain.StatusStopped:
+		return "stopped"
+	case domain.StatusLoading:
+		return "loading"
+	case domain.StatusPlaying:
+		return "playing"
+	case domain.StatusPaused:
+		return "paused"
+	}
+	return "stopped"
+}
+
+func driveName(d domain.DriveState) string {
+	switch d {
+	case domain.DriveReady:
+		return "ready"
+	case domain.DriveNoDisc:
+		return "no_disc"
+	case domain.DriveReading:
+		return "reading"
+	case domain.DriveLost:
+		return "lost"
+	case domain.DriveNotAnswering:
+		return "not_answering"
+	}
+	return "no_disc"
+}
+
+func discData(d *domain.Disc) protocol.DiscData {
+	out := protocol.DiscData{
+		Tracks:     []protocol.TrackData{},
+		Metadata:   protocol.MetadataNone,
+		Candidates: []protocol.CandidateData{},
+	}
+	if d == nil {
+		return out
+	}
+	id := d.ID
+	out.DiscID = &id
+	for _, t := range d.Tracks {
+		out.Tracks = append(out.Tracks, protocol.TrackData{
+			Number:   t.Number,
+			LengthMS: t.Length.Milliseconds(),
+			Title:    fmt.Sprintf("Track %d", t.Number),
+		})
+	}
+	return out
+}

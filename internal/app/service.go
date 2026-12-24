@@ -1,0 +1,365 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
+)
+
+// Config sets the time limits of slow work.
+type Config struct {
+	CommandTimeout time.Duration
+	DriveTimeout   time.Duration
+}
+
+// Service owns the player state and carries out its actions.
+type Service struct {
+	audio Audio
+	drive Drive
+	store VolumeStore
+	cfg   Config
+	log   *slog.Logger
+
+	// Lock order: refreshMu, then actMu, then mu.
+	// actMu keeps the actions sent to the audio player in the order of the state changes.
+	refreshMu sync.Mutex
+	actMu     sync.Mutex
+	mu        sync.Mutex
+	player    *domain.Player
+	subs      map[*Subscription]struct{}
+}
+
+// New returns a service. A nil pick makes shuffle random.
+func New(audio Audio, drive Drive, store VolumeStore, cfg Config, pick domain.Picker, log *slog.Logger) *Service {
+	if cfg.CommandTimeout <= 0 {
+		cfg.CommandTimeout = 3 * time.Second
+	}
+	if cfg.DriveTimeout <= 0 {
+		cfg.DriveTimeout = 20 * time.Second
+	}
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Service{
+		audio:  audio,
+		drive:  drive,
+		store:  store,
+		cfg:    cfg,
+		log:    log,
+		player: domain.NewPlayer(store.Load(), pick),
+		subs:   map[*Subscription]struct{}{},
+	}
+}
+
+// Run handles audio events until ctx ends.
+func (s *Service) Run(ctx context.Context) {
+	events := s.audio.Events()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e := <-events:
+			s.onAudio(e)
+		}
+	}
+}
+
+// State returns the current state.
+func (s *Service) State() domain.State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.player.State()
+}
+
+// Disc returns the current disc, or false when there is none.
+func (s *Service) Disc() (domain.Disc, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.player.Disc()
+}
+
+// Subscribe adds a subscriber. It receives nothing until SetTopics is called.
+func (s *Service) Subscribe() *Subscription {
+	sub := newSubscription()
+	s.mu.Lock()
+	s.subs[sub] = struct{}{}
+	s.mu.Unlock()
+	return sub
+}
+
+// Unsubscribe removes a subscriber.
+func (s *Service) Unsubscribe(sub *Subscription) {
+	s.mu.Lock()
+	delete(s.subs, sub)
+	s.mu.Unlock()
+}
+
+// SetTopics sets what a subscriber receives and queues the current state and disc.
+func (s *Service) SetTopics(sub *Subscription, t Topics) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sub.setTopics(t, s.player.State(), s.discLocked())
+}
+
+// Play starts or resumes playback. Track 0 means resume, or start at track 1.
+func (s *Service) Play(track int) (domain.State, error) {
+	if s.needsRefresh() {
+		s.refresh()
+	}
+	return s.command(func(p *domain.Player) (domain.Action, error) { return p.Play(track) })
+}
+
+// Pause pauses playback.
+func (s *Service) Pause() (domain.State, error) {
+	return s.command(func(p *domain.Player) (domain.Action, error) { return p.Pause() })
+}
+
+// Stop stops playback.
+func (s *Service) Stop() (domain.State, error) {
+	return s.command(func(p *domain.Player) (domain.Action, error) { return p.Stop() })
+}
+
+// Next starts the next track.
+func (s *Service) Next() (domain.State, error) {
+	if s.needsRefresh() {
+		s.refresh()
+	}
+	return s.command(func(p *domain.Player) (domain.Action, error) { return p.Next() })
+}
+
+// Prev starts the previous track.
+func (s *Service) Prev() (domain.State, error) {
+	return s.command(func(p *domain.Player) (domain.Action, error) { return p.Prev() })
+}
+
+// SetVolume sets the volume level.
+func (s *Service) SetVolume(level int) (domain.State, error) {
+	return s.command(func(p *domain.Player) (domain.Action, error) { return p.SetVolume(level) })
+}
+
+// SetShuffle turns shuffle on or off.
+func (s *Service) SetShuffle(on bool) (domain.State, error) {
+	return s.command(func(p *domain.Player) (domain.Action, error) {
+		p.SetShuffle(on)
+		return domain.Action{}, nil
+	})
+}
+
+// Eject stops playback and ejects the disc.
+func (s *Service) Eject() (domain.State, error) {
+	return s.command(func(p *domain.Player) (domain.Action, error) { return p.Eject() })
+}
+
+func (s *Service) discLocked() *domain.Disc {
+	d, ok := s.player.Disc()
+	if !ok {
+		return nil
+	}
+	return &d
+}
+
+func (s *Service) needsRefresh() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.player.State()
+	return st.Status == domain.StatusStopped || st.Drive != domain.DriveReady
+}
+
+func (s *Service) command(fn func(*domain.Player) (domain.Action, error)) (domain.State, error) {
+	s.actMu.Lock()
+	defer s.actMu.Unlock()
+	s.mu.Lock()
+	before := s.player.State()
+	a, err := fn(s.player)
+	st := s.player.State()
+	s.publishLocked(before, st)
+	s.mu.Unlock()
+	if a.Kind != domain.ActionNone {
+		s.run(a)
+	}
+	return st, err
+}
+
+func (s *Service) handle(e domain.Event, holdsAct bool) {
+	if !holdsAct {
+		s.actMu.Lock()
+		defer s.actMu.Unlock()
+	}
+	s.mu.Lock()
+	before := s.player.State()
+	a := s.player.Apply(e)
+	s.publishLocked(before, s.player.State())
+	s.mu.Unlock()
+	if a.Kind != domain.ActionNone {
+		s.run(a)
+	}
+}
+
+func (s *Service) publishLocked(before, after domain.State) {
+	b, a := before, after
+	b.Position, a.Position = 0, 0
+	if b != a {
+		for sub := range s.subs {
+			sub.putState(after)
+		}
+	}
+	if before.DiscID != after.DiscID {
+		d := s.discLocked()
+		for sub := range s.subs {
+			sub.putDisc(d)
+		}
+	}
+}
+
+func (s *Service) run(a domain.Action) {
+	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.CommandTimeout)
+	defer cancel()
+	var err error
+	switch a.Kind {
+	case domain.ActionPlayTrack:
+		err = s.audio.PlayTrack(ctx, a.Track)
+	case domain.ActionPause:
+		err = s.audio.Pause(ctx)
+	case domain.ActionResume:
+		err = s.audio.Resume(ctx)
+	case domain.ActionStop:
+		err = s.audio.Stop(ctx)
+	case domain.ActionSetVolume:
+		err = s.audio.SetVolume(ctx, a.Level)
+		if saveErr := s.store.Save(a.Level); saveErr != nil {
+			s.log.Warn("volume not saved", "error", saveErr)
+		}
+	case domain.ActionEject:
+		s.eject(ctx)
+		return
+	}
+	if err != nil {
+		s.audioError(err)
+	}
+}
+
+func (s *Service) audioError(err error) {
+	s.log.Warn("audio command failed", "error", err)
+	if errors.Is(err, context.DeadlineExceeded) {
+		s.handle(domain.DriveStateChanged{State: domain.DriveNotAnswering}, true)
+		return
+	}
+	s.handle(domain.PlayerFailed{}, true)
+}
+
+func (s *Service) eject(ctx context.Context) {
+	if err := s.audio.Stop(ctx); err != nil {
+		s.audioError(err)
+		return
+	}
+	dctx, cancel := context.WithTimeout(context.Background(), s.cfg.DriveTimeout)
+	defer cancel()
+	if err := s.drive.Eject(dctx); err != nil {
+		s.driveError(err)
+		return
+	}
+	s.handle(domain.DiscChanged{}, true)
+}
+
+func (s *Service) driveError(err error) {
+	s.log.Warn("drive command failed", "error", err)
+	switch {
+	case errors.Is(err, domain.ErrNoDisc):
+		s.handle(domain.DiscChanged{}, true)
+	case errors.Is(err, domain.ErrDriveLost):
+		s.handle(domain.DriveStateChanged{State: domain.DriveLost}, true)
+	default:
+		s.handle(domain.DriveStateChanged{State: domain.DriveNotAnswering}, true)
+	}
+}
+
+func (s *Service) refresh() {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	s.handle(domain.DriveStateChanged{State: domain.DriveReading}, false)
+	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.DriveTimeout)
+	defer cancel()
+	disc, err := s.drive.Disc(ctx)
+	if err != nil {
+		s.log.Warn("disc not read", "error", err)
+		s.handleDriveResult(err)
+		return
+	}
+	if cur, ok := s.Disc(); ok && cur.ID == disc.ID {
+		s.handle(domain.DriveStateChanged{State: domain.DriveReady}, false)
+		return
+	}
+	s.handle(domain.DiscChanged{Disc: &disc}, false)
+}
+
+func (s *Service) handleDriveResult(err error) {
+	switch {
+	case errors.Is(err, domain.ErrNoDisc):
+		s.handle(domain.DiscChanged{}, false)
+	case errors.Is(err, domain.ErrDriveLost):
+		s.handle(domain.DriveStateChanged{State: domain.DriveLost}, false)
+	default:
+		s.handle(domain.DriveStateChanged{State: domain.DriveNotAnswering}, false)
+	}
+}
+
+func (s *Service) onAudio(e AudioEvent) {
+	st := s.State()
+	switch e.Kind {
+	case AudioDied:
+		s.handle(domain.PlayerFailed{}, false)
+	case AudioStarted:
+		if st.Status == domain.StatusLoading && st.Track == e.Track {
+			s.handle(domain.TrackLoaded{}, false)
+		}
+	case AudioTrackChanged:
+		s.handle(domain.TrackChanged{Track: e.Track}, false)
+	case AudioPosition:
+		s.onPosition(e.Position)
+	case AudioEnded:
+		s.onEnded(st)
+	case AudioFailed:
+		if st.Status != domain.StatusStopped {
+			s.handle(domain.DriveStateChanged{State: domain.DriveLost}, false)
+		}
+	}
+}
+
+func (s *Service) onEnded(st domain.State) {
+	if st.Status == domain.StatusStopped {
+		return
+	}
+	d, ok := s.Disc()
+	if ok && st.Track == len(d.Tracks) {
+		s.handle(domain.PlaybackEnded{}, false)
+		return
+	}
+	s.handle(domain.DriveStateChanged{State: domain.DriveLost}, false)
+}
+
+func (s *Service) onPosition(discTime time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.player.State()
+	if st.Status != domain.StatusPlaying && st.Status != domain.StatusPaused {
+		return
+	}
+	d, ok := s.player.Disc()
+	if !ok || st.Track < 1 || st.Track > len(d.Tracks) {
+		return
+	}
+	var start time.Duration
+	for _, t := range d.Tracks[:st.Track-1] {
+		start += t.Length
+	}
+	pos := max(discTime-start, 0)
+	s.player.Apply(domain.PositionChanged{Position: pos})
+	p := Position{Track: st.Track, Position: pos}
+	for sub := range s.subs {
+		sub.putPosition(p)
+	}
+}

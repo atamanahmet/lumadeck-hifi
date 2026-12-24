@@ -1,0 +1,94 @@
+// Command lumadeckd is the player service. It owns mpv and the CD drive and
+// serves the protocol of docs/protocol.md on a Unix socket.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
+
+	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/drive"
+	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/filestate"
+	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/mpv"
+	"github.com/atamanahmet/lumadeck-hifi/internal/app"
+	"github.com/atamanahmet/lumadeck-hifi/internal/config"
+	"github.com/atamanahmet/lumadeck-hifi/internal/server"
+)
+
+var version = "dev"
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "lumadeckd:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	configPath := flag.String("config", "", "config file, default ~/.config/lumadeck/player.json")
+	showVersion := flag.Bool("version", false, "print the version and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println(version)
+		return nil
+	}
+
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	if *configPath == "" {
+		*configPath = config.DefaultPath(os.Getenv, home)
+	}
+	cfg, err := config.Load(*configPath, os.Getenv, home)
+	if err != nil {
+		return err
+	}
+
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	store := filestate.New(cfg.StatePath)
+	drv := drive.New(cfg.DriveDevice, nil)
+	audio := mpv.New(mpv.Config{
+		Binary:      cfg.MPVBinary,
+		Socket:      cfg.MPVSocket,
+		CDDADevice:  drv.Path(),
+		AudioDevice: cfg.AudioDevice,
+		CacheBytes:  cfg.CacheBytes,
+		Volume:      store.Load(),
+	}, nil, nil)
+	svc := app.New(audio, drv, store, app.Config{}, nil, log)
+
+	ln, err := server.Listen(cfg.SocketPath)
+	if err != nil {
+		return err
+	}
+	srv := server.New(svc, server.Options{
+		Name:           "lumadeckd",
+		Version:        version,
+		MaxConnections: cfg.MaxConnections,
+	}, log)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		svc.Run(ctx)
+	}()
+
+	log.Info("listening", "socket", cfg.SocketPath, "version", version)
+	err = srv.Serve(ctx, ln)
+
+	stop()
+	wg.Wait()
+	svc.Stop()
+	audio.Close()
+	log.Info("stopped")
+	return err
+}
