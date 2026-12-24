@@ -41,9 +41,10 @@ var commands = map[string]command{
 	"shuffle": {proto: "player.shuffle", usage: "shuffle on|off", build: shuffleArgs, render: renderState},
 	"eject":   {proto: "drive.eject", usage: "eject", build: noParams, render: renderMessage("ejected")},
 	"disc":    {proto: "disc.get", usage: "disc", build: noParams, render: renderDisc},
+	"select":  {proto: "disc.select", usage: "select <release>", build: releaseArgs, render: renderDisc},
 }
 
-var order = []string{"status", "play", "pause", "stop", "next", "prev", "volume", "shuffle", "eject", "disc", "watch"}
+var order = []string{"status", "play", "pause", "stop", "next", "prev", "volume", "shuffle", "eject", "disc", "select", "watch"}
 
 // Run runs lumadeckctl with the given arguments and returns the exit code.
 // It exits 0 on success, 1 when the service answers with an error or cannot be
@@ -199,6 +200,13 @@ func volumeArgs(params []string) (any, error) {
 		return nil, errors.New("level must be a number from 0 to 100")
 	}
 	return protocol.VolumeArgs{Level: &n}, nil
+}
+
+func releaseArgs(params []string) (any, error) {
+	if len(params) != 1 {
+		return nil, errors.New("one release id is needed")
+	}
+	return protocol.SelectArgs{Release: &params[0]}, nil
 }
 
 func shuffleArgs(params []string) (any, error) {

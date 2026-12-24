@@ -61,15 +61,19 @@ func (d DriveState) String() string {
 }
 
 // Track is one audio track. Number starts at 1. Length comes from the disc TOC.
+// Start and Sectors are the begin sector and the size in sectors from the same table.
 type Track struct {
-	Number int
-	Length time.Duration
+	Number  int
+	Length  time.Duration
+	Start   int64
+	Sectors int64
 }
 
-// Disc is the audio disc in the drive.
+// Disc is the audio disc in the drive. Meta is filled by the service.
 type Disc struct {
 	ID     string
 	Tracks []Track
+	Meta   Metadata
 }
 
 // State is a copy of what a client may see.
@@ -92,6 +96,8 @@ var (
 	ErrDriveNotAnswering = errors.New("drive not answering")
 	ErrPlayerUnavailable = errors.New("player unavailable")
 	ErrInvalidVolume     = errors.New("volume must be 0 to 100")
+	ErrNoCover           = errors.New("no cover for this disc")
+	ErrNoRelease         = errors.New("no such release to choose")
 )
 
 // ActionKind says what the caller must do after a command or an event.

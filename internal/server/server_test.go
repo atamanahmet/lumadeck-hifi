@@ -69,6 +69,11 @@ func (e *env) waitStatus(want domain.Status) {
 
 func newEnv(t *testing.T, opt Options) *env {
 	t.Helper()
+	return newEnvWith(t, opt)
+}
+
+func newEnvWith(t *testing.T, opt Options, appOpts ...app.Option) *env {
+	t.Helper()
 	dir, err := os.MkdirTemp("", "lm")
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +85,7 @@ func newEnv(t *testing.T, opt Options) *env {
 		{Number: 2, Length: 200 * time.Second},
 	}}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	e.svc = app.New(e.audio, e.drive, memStore{}, app.Config{}, func(int) int { return 0 }, logger)
+	e.svc = app.New(e.audio, e.drive, memStore{}, app.Config{}, func(int) int { return 0 }, logger, appOpts...)
 	ln, err := Listen(e.sock)
 	if err != nil {
 		t.Fatal(err)
@@ -422,4 +427,116 @@ func TestShutdownClosesClients(t *testing.T) {
 	e.stop()
 
 	c.wantClosed()
+}
+
+type fakeSource struct{}
+
+func (fakeSource) Lookup(context.Context, domain.Disc) ([]domain.Release, error) {
+	return []domain.Release{
+		{ID: "r1", Title: "First", Artist: "Band", Year: 1999, Tracks: []domain.ReleaseTrack{{Title: "One", Artist: "Band"}, {Title: "Two"}}},
+		{ID: "r2", Title: "Second", Artist: "Other"},
+	}, nil
+}
+
+func (fakeSource) Cover(_ context.Context, release string) ([]byte, error) {
+	if release == "r1" {
+		return []byte("\x89PNG\r\n\x1a\n0000"), nil
+	}
+	return nil, domain.ErrNoCover
+}
+
+type fakeCache struct {
+	mu       sync.Mutex
+	releases []domain.Release
+	selected string
+}
+
+func (f *fakeCache) Load(string) ([]domain.Release, string, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.releases, f.selected, f.releases != nil
+}
+
+func (f *fakeCache) Save(_ string, r []domain.Release, sel string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.releases, f.selected = r, sel
+	return nil
+}
+
+func (f *fakeCache) LoadCover(string) ([]byte, bool) { return nil, false }
+func (f *fakeCache) SaveCover(string, []byte) error  { return nil }
+
+func (e *env) waitDisc(c *client, ok func(map[string]any) bool) map[string]any {
+	e.t.Helper()
+	for range 200 {
+		d := result(e.t, c.call(`{"v":1,"id":"w","cmd":"disc.get"}`))
+		if ok(d) {
+			return d
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	e.t.Fatal("disc never reached the wanted state")
+	return nil
+}
+
+func TestDiscShowsNamesCandidatesAndCoverFromMetadata(t *testing.T) {
+	e := newEnvWith(t, Options{}, app.WithMetadata(fakeSource{}, &fakeCache{}))
+	e.svc.Play(0)
+	c := e.dial()
+
+	d := e.waitDisc(c, func(d map[string]any) bool { return d["has_cover"] == true })
+	cover := result(t, c.call(`{"v":1,"id":"2","cmd":"disc.cover"}`))
+
+	album := d["album"].(map[string]any)
+	first := d["tracks"].([]any)[0].(map[string]any)
+	if d["metadata"] != "found" || album["release"] != "r1" || album["title"] != "First" || album["year"] != float64(1999) {
+		t.Errorf("disc = %v, want found with release r1", d)
+	}
+	if first["title"] != "One" || first["artist"] != "Band" {
+		t.Errorf("track 1 = %v, want One by Band", first)
+	}
+	if len(d["candidates"].([]any)) != 2 {
+		t.Errorf("candidates = %v, want 2", d["candidates"])
+	}
+	if cover["mime"] != "image/png" || cover["data"] == "" {
+		t.Errorf("cover = %v, want a png as base64", cover)
+	}
+}
+
+func TestSelectChangesTheReleaseAndRefusesUnknownOnes(t *testing.T) {
+	e := newEnvWith(t, Options{}, app.WithMetadata(fakeSource{}, &fakeCache{}))
+	e.svc.Play(0)
+	c := e.dial()
+	e.waitDisc(c, func(d map[string]any) bool { return d["has_cover"] == true })
+
+	picked := result(t, c.call(`{"v":1,"id":"1","cmd":"disc.select","args":{"release":"r2"}}`))
+	unknown := c.call(`{"v":1,"id":"2","cmd":"disc.select","args":{"release":"zzz"}}`)
+	missing := c.call(`{"v":1,"id":"3","cmd":"disc.select","args":{}}`)
+
+	if picked["album"].(map[string]any)["release"] != "r2" || picked["has_cover"] != false {
+		t.Errorf("disc = %v, want release r2 and no cover yet", picked)
+	}
+	if errCode(unknown) != "invalid_args" || errCode(missing) != "invalid_args" {
+		t.Errorf("codes = %q, %q, want invalid_args twice", errCode(unknown), errCode(missing))
+	}
+	e.waitDisc(c, func(d map[string]any) bool { return d["album"].(map[string]any)["release"] == "r2" })
+	if code := errCode(c.call(`{"v":1,"id":"4","cmd":"disc.cover"}`)); code != "no_cover" {
+		t.Errorf("cover code = %q, want no_cover", code)
+	}
+}
+
+func TestCoverAndSelectNeedADisc(t *testing.T) {
+	e := newEnvWith(t, Options{}, app.WithMetadata(fakeSource{}, &fakeCache{}))
+	e.drive.mu.Lock()
+	e.drive.err = domain.ErrNoDisc
+	e.drive.mu.Unlock()
+	c := e.dial()
+
+	cover := errCode(c.call(`{"v":1,"id":"1","cmd":"disc.cover"}`))
+	sel := errCode(c.call(`{"v":1,"id":"2","cmd":"disc.select","args":{"release":"r1"}}`))
+
+	if cover != "no_disc" || sel != "no_disc" {
+		t.Errorf("codes = %q, %q, want no_disc twice", cover, sel)
+	}
 }

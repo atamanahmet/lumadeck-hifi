@@ -53,6 +53,9 @@ func TestParseTOCReadsTracksAndLengths(t *testing.T) {
 	if tracks[0].Number != 1 || tracks[0].Length != want {
 		t.Errorf("track 1 = %+v, want number 1 length %v", tracks[0], want)
 	}
+	if tracks[2].Start != 38676 || tracks[2].Sectors != 12640 {
+		t.Errorf("track 3 start, sectors = %d, %d, want 38676, 12640", tracks[2].Start, tracks[2].Sectors)
+	}
 	if id == "" {
 		t.Error("disc id is empty")
 	}

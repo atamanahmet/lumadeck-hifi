@@ -9,11 +9,13 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/drive"
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/filestate"
+	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/metadata"
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/mpv"
 	"github.com/atamanahmet/lumadeck-hifi/internal/app"
 	"github.com/atamanahmet/lumadeck-hifi/internal/config"
@@ -21,6 +23,12 @@ import (
 )
 
 var version = "dev"
+
+const (
+	repoURL         = "https://github.com/atamanahmet/lumadeck-hifi"
+	maxCoverBytes   = 200 << 10
+	maxCacheEntries = 50
+)
 
 func main() {
 	if err := run(); err != nil {
@@ -61,7 +69,9 @@ func run() error {
 		CacheBytes:  cfg.CacheBytes,
 		Volume:      store.Load(),
 	}, nil, nil)
-	svc := app.New(audio, drv, store, app.Config{}, nil, log)
+	meta := metadata.NewClient("lumadeck-hifi/"+version+" ( "+repoURL+" )", maxCoverBytes)
+	cache := metadata.NewCache(filepath.Join(filepath.Dir(cfg.StatePath), "meta"), maxCacheEntries)
+	svc := app.New(audio, drv, store, app.Config{}, nil, log, app.WithMetadata(meta, cache))
 
 	ln, err := server.Listen(cfg.SocketPath)
 	if err != nil {

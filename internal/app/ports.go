@@ -57,3 +57,20 @@ type VolumeStore interface {
 	Load() int
 	Save(level int) error
 }
+
+// MetaSource finds the names and the cover of a disc on the network.
+// Lookup returns no releases when nothing matches. Cover returns
+// domain.ErrNoCover when the release has no usable cover.
+type MetaSource interface {
+	Lookup(ctx context.Context, d domain.Disc) ([]domain.Release, error)
+	Cover(ctx context.Context, release string) ([]byte, error)
+}
+
+// MetaCache keeps lookup results on disk by disc id, and covers by release id.
+// SaveCover with no data records that the release has no cover.
+type MetaCache interface {
+	Load(discID string) (releases []domain.Release, selected string, ok bool)
+	Save(discID string, releases []domain.Release, selected string) error
+	LoadCover(release string) ([]byte, bool)
+	SaveCover(release string, data []byte) error
+}

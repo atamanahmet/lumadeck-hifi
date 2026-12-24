@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/atamanahmet/lumadeck-hifi/internal/app"
 	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
@@ -65,15 +66,13 @@ func (s *Server) execute(req protocol.Request, sub *app.Subscription) (any, func
 		}
 		return discData(&d), nil, nil
 	case "disc.cover":
-		if _, ok := s.be.Disc(); !ok {
-			return nil, nil, fail(domain.ErrNoDisc)
+		img, err := s.be.Cover()
+		if err != nil {
+			return nil, nil, fail(err)
 		}
-		return nil, nil, &protocol.Error{Code: protocol.CodeNoCover, Message: "no cover for this disc"}
+		return protocol.CoverData{Mime: http.DetectContentType(img), Data: img}, nil, nil
 	case "disc.select":
-		if _, ok := s.be.Disc(); !ok {
-			return nil, nil, fail(domain.ErrNoDisc)
-		}
-		return nil, nil, &protocol.Error{Code: protocol.CodeInvalidArgs, Message: "no choice is pending"}
+		return s.selectRelease(req)
 	}
 	return nil, nil, &protocol.Error{Code: protocol.CodeUnknownCommand, Message: fmt.Sprintf("unknown command %q", req.Cmd)}
 }
@@ -115,6 +114,22 @@ func (s *Server) play(req protocol.Request) (any, func(), *protocol.Error) {
 		track = *args.Track
 	}
 	return state(s.be.Play(track))
+}
+
+func (s *Server) selectRelease(req protocol.Request) (any, func(), *protocol.Error) {
+	var args protocol.SelectArgs
+	if perr := protocol.DecodeArgs(req.Args, &args); perr != nil {
+		return nil, nil, perr
+	}
+	id := ""
+	if args.Release != nil {
+		id = *args.Release
+	}
+	d, err := s.be.SelectRelease(id)
+	if err != nil {
+		return nil, nil, fail(err)
+	}
+	return discData(&d), nil, nil
 }
 
 func (s *Server) volume(req protocol.Request) (any, func(), *protocol.Error) {
@@ -168,8 +183,10 @@ func codeOf(err error) string {
 		return protocol.CodeDriveNotAnswering
 	case errors.Is(err, domain.ErrPlayerUnavailable):
 		return protocol.CodePlayerUnavailable
-	case errors.Is(err, domain.ErrInvalidVolume):
+	case errors.Is(err, domain.ErrInvalidVolume), errors.Is(err, domain.ErrNoRelease):
 		return protocol.CodeInvalidArgs
+	case errors.Is(err, domain.ErrNoCover):
+		return protocol.CodeNoCover
 	}
 	return protocol.CodeInternal
 }
@@ -235,12 +252,40 @@ func discData(d *domain.Disc) protocol.DiscData {
 	}
 	id := d.ID
 	out.DiscID = &id
-	for _, t := range d.Tracks {
-		out.Tracks = append(out.Tracks, protocol.TrackData{
+	var rel *domain.Release
+	if m := d.Meta; m.Status == domain.MetaFound {
+		rel = &m.Releases[m.Selected]
+		out.Album = &protocol.AlbumData{Release: rel.ID, Title: rel.Title, Artist: rel.Artist, Year: yearPtr(rel.Year)}
+		out.HasCover = m.HasCover
+		if len(m.Releases) > 1 {
+			for _, r := range m.Releases {
+				out.Candidates = append(out.Candidates, protocol.CandidateData{Release: r.ID, Title: r.Title, Artist: r.Artist, Year: yearPtr(r.Year)})
+			}
+		}
+	}
+	if d.Meta.Status != 0 {
+		out.Metadata = d.Meta.Status.String()
+	}
+	for i, t := range d.Tracks {
+		td := protocol.TrackData{
 			Number:   t.Number,
 			LengthMS: t.Length.Milliseconds(),
 			Title:    fmt.Sprintf("Track %d", t.Number),
-		})
+		}
+		if rel != nil && i < len(rel.Tracks) {
+			td.Title = rel.Tracks[i].Title
+			if a := rel.Tracks[i].Artist; a != "" {
+				td.Artist = &a
+			}
+		}
+		out.Tracks = append(out.Tracks, td)
 	}
 	return out
+}
+
+func yearPtr(y int) *int {
+	if y == 0 {
+		return nil
+	}
+	return &y
 }

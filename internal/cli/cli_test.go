@@ -336,3 +336,35 @@ func TestHelpExitsWithZero(t *testing.T) {
 		t.Errorf("exit %d stderr %q, want 0 and the command list", r.code, r.err)
 	}
 }
+
+func TestDiscPrintsAlbumCoverAndOtherReleases(t *testing.T) {
+	f := startFake(t, func(request, net.Conn) string {
+		return `"ok":true,"result":{"disc_id":"d1","tracks":[{"number":1,"length_ms":229000,"title":"One","artist":"Band"}],` +
+			`"album":{"release":"r1","title":"First","artist":"Band","year":1999},"metadata":"found",` +
+			`"candidates":[{"release":"r1","title":"First","artist":"Band","year":1999},{"release":"r2","title":"Second","artist":"Other","year":null}],"has_cover":true}`
+	})
+
+	r := run([]string{"-socket", f.path, "disc"}, nil)
+
+	for _, want := range []string{"album     First, Band", "cover     yes", "  1  03:49  One", "release   r2  Second, Other"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("output %q lacks %q", r.stdout, want)
+		}
+	}
+}
+
+func TestSelectSendsTheReleaseAndNeedsExactlyOne(t *testing.T) {
+	f := startFake(t, func(request, net.Conn) string {
+		return `"ok":true,"result":{"disc_id":"d1","tracks":[],"album":null,"metadata":"found","candidates":[],"has_cover":false}`
+	})
+
+	r := run([]string{"-socket", f.path, "select", "r2"}, nil)
+	bad := run([]string{"-socket", f.path, "select"}, nil)
+
+	if got := f.requests(); r.code != 0 || len(got) != 1 || got[0].Cmd != "disc.select" || got[0].Args["release"] != "r2" {
+		t.Errorf("exit %d requests %+v, want one disc.select for r2", r.code, got)
+	}
+	if bad.code != 2 {
+		t.Errorf("select without id exit = %d, want 2", bad.code)
+	}
+}

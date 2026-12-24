@@ -104,6 +104,17 @@ type ShuffleArgs struct {
 	Enabled *bool `json:"enabled"`
 }
 
+// SelectArgs are the args of disc.select.
+type SelectArgs struct {
+	Release *string `json:"release"`
+}
+
+// CoverData is the result of disc.cover. Data is base64 on the wire.
+type CoverData struct {
+	Mime string `json:"mime"`
+	Data []byte `json:"data"`
+}
+
 // SubscribeArgs are the args of subscribe. A nil Topics means all topics.
 type SubscribeArgs struct {
 	Topics *[]string `json:"topics"`
@@ -138,7 +149,6 @@ const (
 const (
 	MetadataPending = "pending"
 	MetadataFound   = "found"
-	MetadataChoose  = "choose"
 	MetadataNone    = "none"
 	MetadataFailed  = "failed"
 )
@@ -153,9 +163,10 @@ type TrackData struct {
 
 // AlbumData is the album of a disc on the wire.
 type AlbumData struct {
-	Title  string `json:"title"`
-	Artist string `json:"artist"`
-	Year   *int   `json:"year"`
+	Release string `json:"release"`
+	Title   string `json:"title"`
+	Artist  string `json:"artist"`
+	Year    *int   `json:"year"`
 }
 
 // CandidateData is one possible release when several match a disc.

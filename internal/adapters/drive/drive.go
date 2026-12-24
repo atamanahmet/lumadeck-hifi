@@ -113,8 +113,10 @@ func ParseTOC(out string) ([]domain.Track, string, error) {
 			return nil, "", errors.New("table of contents is not in order")
 		}
 		tracks = append(tracks, domain.Track{
-			Number: n,
-			Length: time.Duration(length) * time.Second / sectorsPerSecond,
+			Number:  n,
+			Length:  time.Duration(length) * time.Second / sectorsPerSecond,
+			Start:   begin,
+			Sectors: length,
 		})
 		fmt.Fprintf(h, "%d:%d;", begin, length)
 	}

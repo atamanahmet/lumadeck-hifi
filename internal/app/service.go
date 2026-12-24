@@ -31,10 +31,15 @@ type Service struct {
 	mu        sync.Mutex
 	player    *domain.Player
 	subs      map[*Subscription]struct{}
+	meta      discMeta
+
+	metaSrc   MetaSource
+	metaCache MetaCache
+	metaReq   chan domain.Disc
 }
 
 // New returns a service. A nil pick makes shuffle random.
-func New(audio Audio, drive Drive, store VolumeStore, cfg Config, pick domain.Picker, log *slog.Logger) *Service {
+func New(audio Audio, drive Drive, store VolumeStore, cfg Config, pick domain.Picker, log *slog.Logger, opts ...Option) *Service {
 	if cfg.CommandTimeout <= 0 {
 		cfg.CommandTimeout = 3 * time.Second
 	}
@@ -44,7 +49,7 @@ func New(audio Audio, drive Drive, store VolumeStore, cfg Config, pick domain.Pi
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{
+	s := &Service{
 		audio:  audio,
 		drive:  drive,
 		store:  store,
@@ -53,10 +58,23 @@ func New(audio Audio, drive Drive, store VolumeStore, cfg Config, pick domain.Pi
 		player: domain.NewPlayer(store.Load(), pick),
 		subs:   map[*Subscription]struct{}{},
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Run handles audio events until ctx ends.
 func (s *Service) Run(ctx context.Context) {
+	if s.metaSrc != nil {
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.metaLoop(ctx)
+		}()
+		defer wg.Wait()
+	}
 	events := s.audio.Events()
 	for {
 		select {
@@ -79,7 +97,11 @@ func (s *Service) State() domain.State {
 func (s *Service) Disc() (domain.Disc, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.player.Disc()
+	d := s.discLocked()
+	if d == nil {
+		return domain.Disc{}, false
+	}
+	return *d, true
 }
 
 // Subscribe adds a subscriber. It receives nothing until SetTopics is called.
@@ -159,6 +181,7 @@ func (s *Service) discLocked() *domain.Disc {
 	if !ok {
 		return nil
 	}
+	d.Meta = s.meta.meta
 	return &d
 }
 
@@ -208,6 +231,7 @@ func (s *Service) publishLocked(before, after domain.State) {
 		}
 	}
 	if before.DiscID != after.DiscID {
+		s.startMetaLocked()
 		d := s.discLocked()
 		for sub := range s.subs {
 			sub.putDisc(d)

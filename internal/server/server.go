@@ -27,6 +27,8 @@ type Backend interface {
 	SetVolume(level int) (domain.State, error)
 	SetShuffle(on bool) (domain.State, error)
 	Eject() (domain.State, error)
+	SelectRelease(id string) (domain.Disc, error)
+	Cover() ([]byte, error)
 	Subscribe() *app.Subscription
 	SetTopics(sub *app.Subscription, t app.Topics)
 	Unsubscribe(sub *app.Subscription)

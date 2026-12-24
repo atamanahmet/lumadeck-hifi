@@ -49,9 +49,15 @@ func renderDisc(w io.Writer, raw json.RawMessage) error {
 	if d.Album != nil {
 		fmt.Fprintf(w, "album     %s, %s\n", d.Album.Title, d.Album.Artist)
 	}
+	if d.HasCover {
+		fmt.Fprintln(w, "cover     yes")
+	}
 	fmt.Fprintf(w, "metadata  %s\n", d.Metadata)
 	for _, t := range d.Tracks {
 		fmt.Fprintf(w, "%3d  %s  %s\n", t.Number, clock(t.LengthMS), t.Title)
+	}
+	for _, c := range d.Candidates {
+		fmt.Fprintf(w, "release   %s  %s, %s\n", c.Release, c.Title, c.Artist)
 	}
 	return nil
 }

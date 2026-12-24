@@ -87,9 +87,11 @@ Disc:
 |---|---|
 | `tracks[].length_ms` | from the disc TOC, never from `mpv` |
 | `tracks[].title` | always set, `Track N` when no metadata |
-| `album` | `null`, or `{title, artist, year}`. `year` may be `null` |
-| `metadata` | `pending`, `found`, `choose` (several matches), `none`, `failed` |
-| `candidates` | when `choose`: list of `{release, title, artist, year}` |
+| `tracks[].title`, `tracks[].artist` | from the selected release when it has the same number of tracks as the disc, otherwise `Track N` and `null` |
+| `album` | `null`, or `{release, title, artist, year}` of the selected release. `year` may be `null` |
+| `metadata` | `pending` (lookup running), `found`, `none` (no match), `failed` (lookup error, for example no network) |
+| `candidates` | empty, or when more than one release matched: every match as `{release, title, artist, year}`, including the selected one |
+| `has_cover` | `true` when a cover can be fetched with `disc.cover` |
 
 ## 5. Commands
 | Command | Args | Result | Errors |
@@ -121,8 +123,9 @@ Meaning:
 - `player.volume`: sets the level and succeeds when the level is already set. It is the `mpv` software volume, 0 to 100, no boost. The last level is remembered after a restart and used as the default (user). Where it is stored is not decided.
 - `player.shuffle`: with shuffle on, `player.next` picks a random track that was not played yet, and `player.prev` goes back through the tracks already played. When every track was played, `player.next` returns `no_such_track`. Turning shuffle off keeps the current track and continues in order from it. Proposed, not decided.
 - `drive.eject`: stops playback first. Afterwards `drive` becomes `no_disc`.
-- `disc.select`: stores the choice for this disc so it is not asked again. Only valid when `metadata` is `choose`.
-- `disc.cover`: the cover is sent only on request, never in events. The server may refuse a cover that is too big with `no_cover`. The limit is a server setting.
+- `disc.select`: picks another release from `candidates`. The service uses the first match until a client selects one, and remembers the choice for this disc. The reply is the disc right after the change: `has_cover` is `false` until the cover of the new release is loaded, and a `disc` event follows. `invalid_args` when `release` is missing or not in `candidates`.
+- `disc.cover`: the cover is sent only on request, never in events. `mime` comes from the image bytes. A cover that is too big counts as no cover. The limit is a server setting (200 KiB now).
+- Metadata never blocks playback. A `disc` event is sent when the lookup ends and again when the cover is loaded. The service does not retry a failed lookup until the disc changes.
 
 ## 6. Events
 | Event | Sent when | Data |
