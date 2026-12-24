@@ -1,0 +1,28 @@
+# build output
+/bin/
+/dist/
+*.exe
+
+# test and tool output
+*.test
+*.out
+coverage.*
+
+# editor and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# local config, keys, settings
+*.pem
+*.key
+.env
+player.json
+.claude
+.cursor
+
+# files from the Pi screen code, never commit
+.lgd-nfy0
+__pycache__/
+
