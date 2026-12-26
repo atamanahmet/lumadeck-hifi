@@ -368,3 +368,36 @@ func TestSelectSendsTheReleaseAndNeedsExactlyOne(t *testing.T) {
 		t.Errorf("select without id exit = %d, want 2", bad.code)
 	}
 }
+
+func TestCoverSavesTheImageToTheFile(t *testing.T) {
+	f := startFake(t, func(request, net.Conn) string {
+		return `"ok":true,"result":{"mime":"image/png","data":"iVBORw0K"}`
+	})
+	path := filepath.Join(t.TempDir(), "cover.png")
+
+	r := run([]string{"-socket", f.path, "cover", path}, nil)
+
+	got, err := os.ReadFile(path)
+	if r.code != 0 || err != nil || string(got) != "\x89PNG\r\n" {
+		t.Errorf("exit %d, file %q, %v, want 0 and the decoded bytes", r.code, got, err)
+	}
+	if !strings.Contains(r.stdout, "saved image/png, 6 bytes") {
+		t.Errorf("stdout = %q, want a saved line", r.stdout)
+	}
+}
+
+func TestCoverWritesNoFileWhenThereIsNoCover(t *testing.T) {
+	f := startFake(t, func(request, net.Conn) string {
+		return `"ok":false,"error":{"code":"no_cover","message":"no cover for this disc"}`
+	})
+	path := filepath.Join(t.TempDir(), "cover.png")
+
+	r := run([]string{"-socket", f.path, "cover", path}, nil)
+
+	if _, err := os.Stat(path); r.code != 1 || err == nil || !strings.Contains(r.err, "no_cover") {
+		t.Errorf("exit %d stderr %q stat %v, want 1, no_cover and no file", r.code, r.err, err)
+	}
+	if bad := run([]string{"-socket", f.path, "cover"}, nil); bad.code != 2 {
+		t.Errorf("cover without a file exit = %d, want 2", bad.code)
+	}
+}

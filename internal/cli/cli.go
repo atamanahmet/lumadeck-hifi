@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -44,7 +45,7 @@ var commands = map[string]command{
 	"select":  {proto: "disc.select", usage: "select <release>", build: releaseArgs, render: renderDisc},
 }
 
-var order = []string{"status", "play", "pause", "stop", "next", "prev", "volume", "shuffle", "eject", "disc", "select", "watch"}
+var order = []string{"status", "play", "pause", "stop", "next", "prev", "volume", "shuffle", "eject", "disc", "select", "cover", "watch"}
 
 // Run runs lumadeckctl with the given arguments and returns the exit code.
 // It exits 0 on success, 1 when the service answers with an error or cannot be
@@ -75,6 +76,11 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 			return usageError(stderr, "watch")
 		}
 		run = func(c *client.Client) error { return watch(c, stdout, *asJSON) }
+	} else if name == "cover" {
+		if len(params) != 1 {
+			return usageError(stderr, "cover <file>")
+		}
+		run = func(c *client.Client) error { return saveCover(c, params[0], stdout, *asJSON) }
 	} else {
 		cmd, ok := commands[name]
 		if !ok {
@@ -119,6 +125,26 @@ func call(c *client.Client, cmd command, args any, stdout io.Writer, asJSON bool
 	return cmd.render(stdout, raw)
 }
 
+func saveCover(c *client.Client, path string, stdout io.Writer, asJSON bool) error {
+	var raw json.RawMessage
+	if err := c.Call("disc.cover", nil, &raw); err != nil {
+		return err
+	}
+	if asJSON {
+		_, err := fmt.Fprintln(stdout, string(raw))
+		return err
+	}
+	var cover protocol.CoverData
+	if err := json.Unmarshal(raw, &cover); err != nil {
+		return fmt.Errorf("unexpected cover: %w", err)
+	}
+	if err := os.WriteFile(path, cover.Data, 0o644); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(stdout, "saved %s, %d bytes, to %s\n", cover.Mime, len(cover.Data), path)
+	return err
+}
+
 func watch(c *client.Client, stdout io.Writer, asJSON bool) error {
 	if err := c.Call("subscribe", nil, nil); err != nil {
 		return err
@@ -157,6 +183,10 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "usage: lumadeckctl [-socket path] [-json] [-timeout 60s] <command>")
 	fmt.Fprintln(w, "commands:")
 	for _, n := range order {
+		if n == "cover" {
+			fmt.Fprintln(w, "  cover <file>     save the cover image of the disc to a file")
+			continue
+		}
 		if n == "watch" {
 			fmt.Fprintln(w, "  watch            print events until interrupted")
 			continue
