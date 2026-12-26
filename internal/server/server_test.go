@@ -540,3 +540,19 @@ func TestCoverAndSelectNeedADisc(t *testing.T) {
 		t.Errorf("codes = %q, %q, want no_disc twice", cover, sel)
 	}
 }
+
+func TestListenKeepsARegularFileAtTheSocketPath(t *testing.T) {
+	dir, _ := os.MkdirTemp("", "lm")
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	path := filepath.Join(dir, "p.sock")
+	os.WriteFile(path, []byte("keep me"), 0o600)
+
+	_, err := Listen(path)
+
+	if err == nil {
+		t.Error("Listen error = nil, want an error")
+	}
+	if got, _ := os.ReadFile(path); string(got) != "keep me" {
+		t.Errorf("file at the socket path = %q, want it untouched", got)
+	}
+}

@@ -469,3 +469,20 @@ func TestVolumeIsSentToARunningMpv(t *testing.T) {
 
 	r.wantCommand("set_property volume 55")
 }
+
+func TestMpvIsNotStartedOverARegularFileAtTheSocketPath(t *testing.T) {
+	r := newRig(t)
+	os.WriteFile(r.socket, []byte("keep me"), 0o600)
+
+	err := r.p.PlayTrack(ctx(t), 1)
+
+	if !errors.Is(err, domain.ErrPlayerUnavailable) {
+		t.Errorf("PlayTrack error = %v, want ErrPlayerUnavailable", err)
+	}
+	if got, _ := os.ReadFile(r.socket); string(got) != "keep me" {
+		t.Errorf("file at the socket path = %q, want it untouched", got)
+	}
+	if n := r.startCount(); n != 0 {
+		t.Errorf("mpv starts = %d, want 0", n)
+	}
+}

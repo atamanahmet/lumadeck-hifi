@@ -13,6 +13,7 @@ import (
 
 	"github.com/atamanahmet/lumadeck-hifi/internal/app"
 	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
+	"github.com/atamanahmet/lumadeck-hifi/internal/sockfile"
 )
 
 // Backend is what the server needs from the player service.
@@ -89,7 +90,9 @@ func Listen(path string) (net.Listener, error) {
 			c.Close()
 			return nil, fmt.Errorf("another service is already listening on %s", path)
 		}
-		os.Remove(path)
+		if err := sockfile.RemoveStale(path); err != nil {
+			return nil, err
+		}
 	}
 	ln, err := net.Listen("unix", path)
 	if err != nil {

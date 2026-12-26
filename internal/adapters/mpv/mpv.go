@@ -17,6 +17,7 @@ import (
 
 	"github.com/atamanahmet/lumadeck-hifi/internal/app"
 	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
+	"github.com/atamanahmet/lumadeck-hifi/internal/sockfile"
 )
 
 const (
@@ -218,7 +219,9 @@ func (p *Player) ensure(ctx context.Context) error {
 	volume := p.volume
 	p.mu.Unlock()
 
-	os.Remove(p.cfg.Socket)
+	if err := sockfile.RemoveStale(p.cfg.Socket); err != nil {
+		return fmt.Errorf("mpv socket: %v: %w", err, domain.ErrPlayerUnavailable)
+	}
 	proc, err := p.start(Args(p.cfg, volume))
 	if err != nil {
 		return fmt.Errorf("start mpv: %w", domain.ErrPlayerUnavailable)
