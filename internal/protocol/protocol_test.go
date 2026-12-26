@@ -197,3 +197,17 @@ func TestEncodedLinesAreOneLine(t *testing.T) {
 		t.Errorf("line = %q, want exactly one trailing newline", b)
 	}
 }
+
+func TestLargestAllowedCoverFitsTheClientLineLimit(t *testing.T) {
+	const maxCover, clientLine = 150 << 10, 256 << 10
+	id := "1"
+
+	line, err := OKReply(id, CoverData{Mime: "image/jpeg", Data: make([]byte, maxCover)})
+
+	if err != nil {
+		t.Fatalf("OKReply error = %v, want nil", err)
+	}
+	if len(line) >= clientLine {
+		t.Errorf("cover reply = %d bytes, want under %d", len(line), clientLine)
+	}
+}

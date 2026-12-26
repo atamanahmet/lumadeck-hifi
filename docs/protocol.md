@@ -124,7 +124,7 @@ Meaning:
 - `player.shuffle`: with shuffle on, `player.next` picks a random track that was not played yet, and `player.prev` goes back through the tracks already played. When every track was played, `player.next` returns `no_such_track`. Turning shuffle off keeps the current track and continues in order from it. Proposed, not decided.
 - `drive.eject`: stops playback first. Afterwards `drive` becomes `no_disc`.
 - `disc.select`: picks another release from `candidates`. The service uses the first match until a client selects one, and remembers the choice for this disc. The reply is the disc right after the change: `has_cover` is `false` until the cover of the new release is loaded, and a `disc` event follows. `invalid_args` when `release` is missing or not in `candidates`.
-- `disc.cover`: the cover is sent only on request, never in events. `mime` comes from the image bytes. A cover that is too big counts as no cover. The limit is a server setting (200 KiB now).
+- `disc.cover`: the cover is sent only on request, never in events. `mime` comes from the image bytes. A cover that is too big counts as no cover. The limit is a server setting (150 KiB now, so the base64 reply stays under the 256 KiB line limit).
 - Metadata never blocks playback. A `disc` event is sent when the lookup ends and again when the cover is loaded. The service does not retry a failed lookup until the disc changes.
 
 ## 6. Events

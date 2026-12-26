@@ -27,7 +27,7 @@ var version = "dev"
 
 const (
 	repoURL         = "https://github.com/atamanahmet/lumadeck-hifi"
-	maxCoverBytes   = 200 << 10
+	maxCoverBytes   = 150 << 10
 	maxCacheEntries = 50
 )
 
