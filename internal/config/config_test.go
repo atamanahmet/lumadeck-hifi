@@ -35,6 +35,19 @@ func TestParseFillsDefaultsFromTheRuntimeAndHomeFolders(t *testing.T) {
 	if c.CacheBytes != 20<<20 || c.MaxConnections != 8 {
 		t.Errorf("cache %d connections %d, want 20 MiB and 8", c.CacheBytes, c.MaxConnections)
 	}
+	if !c.MetadataLookup {
+		t.Error("metadata lookup = false, want true by default")
+	}
+}
+
+func TestParseTurnsMetadataLookupOff(t *testing.T) {
+	in := `{"drive_device":"` + device + `","metadata_lookup":false}`
+
+	c, err := Parse([]byte(in), env(map[string]string{"XDG_RUNTIME_DIR": "/r"}), "/h")
+
+	if err != nil || c.MetadataLookup {
+		t.Errorf("Parse(%s) = lookup %v, %v, want false, nil", in, c.MetadataLookup, err)
+	}
 }
 
 func TestParseKeepsGivenValues(t *testing.T) {

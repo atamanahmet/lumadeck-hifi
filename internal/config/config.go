@@ -30,6 +30,7 @@ type Config struct {
 	AudioDevice    string
 	CacheBytes     int64
 	MaxConnections int
+	MetadataLookup bool
 	StatePath      string
 }
 
@@ -41,6 +42,7 @@ type file struct {
 	AudioDevice    string `json:"audio_device"`
 	CacheBytes     *int64 `json:"cache_bytes"`
 	MaxConnections *int   `json:"max_connections"`
+	MetadataLookup *bool  `json:"metadata_lookup"`
 }
 
 // DefaultPath returns the config file path: $XDG_CONFIG_HOME or ~/.config, then lumadeck/player.json.
@@ -102,6 +104,7 @@ func Parse(data []byte, env func(string) string, home string) (Config, error) {
 		}
 		c.MaxConnections = *f.MaxConnections
 	}
+	c.MetadataLookup = f.MetadataLookup == nil || *f.MetadataLookup
 	return c, nil
 }
 

@@ -70,10 +70,14 @@ func run() error {
 		CacheBytes:  cfg.CacheBytes,
 		Volume:      store.Load(),
 	}, nil, nil)
-	meta := metadata.NewClient("lumadeck-hifi/"+version+" ( "+repoURL+" )", maxCoverBytes)
-	cache := metadata.NewCache(filepath.Join(filepath.Dir(cfg.StatePath), "meta"), maxCacheEntries)
 	changed := make(chan struct{}, 1)
-	svc := app.New(audio, drv, store, app.Config{}, nil, log, app.WithMetadata(meta, cache), app.WithDiscChanges(changed))
+	opts := []app.Option{app.WithDiscChanges(changed)}
+	if cfg.MetadataLookup {
+		meta := metadata.NewClient("lumadeck-hifi/"+version+" ( "+repoURL+" )", maxCoverBytes)
+		cache := metadata.NewCache(filepath.Join(filepath.Dir(cfg.StatePath), "meta"), maxCacheEntries)
+		opts = append(opts, app.WithMetadata(meta, cache))
+	}
+	svc := app.New(audio, drv, store, app.Config{}, nil, log, opts...)
 
 	ln, err := server.Listen(cfg.SocketPath)
 	if err != nil {

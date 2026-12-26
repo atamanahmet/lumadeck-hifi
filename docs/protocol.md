@@ -89,7 +89,7 @@ Disc:
 | `tracks[].title` | always set, `Track N` when no metadata |
 | `tracks[].title`, `tracks[].artist` | from the selected release when it has the same number of tracks as the disc, otherwise `Track N` and `null` |
 | `album` | `null`, or `{release, title, artist, year}` of the selected release. `year` may be `null` |
-| `metadata` | `pending` (lookup running), `found`, `none` (no match), `failed` (lookup error, for example no network) |
+| `metadata` | `pending` (lookup running), `found`, `none` (no match, or lookup turned off), `failed` (lookup error, for example no network) |
 | `candidates` | empty, or when more than one release matched: every match as `{release, title, artist, year}`, including the selected one |
 | `has_cover` | `true` when a cover can be fetched with `disc.cover` |
 
