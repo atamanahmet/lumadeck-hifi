@@ -10,10 +10,12 @@ import (
 	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
 )
 
-// Config sets the time limits of slow work.
+// Config sets the time limits of slow work. PlayTimeout is longer because
+// starting a track can start mpv first, which is slow on a Pi Zero.
 type Config struct {
 	CommandTimeout time.Duration
 	DriveTimeout   time.Duration
+	PlayTimeout    time.Duration
 }
 
 // Service owns the player state and carries out its actions.
@@ -46,6 +48,9 @@ func New(audio Audio, drive Drive, store VolumeStore, cfg Config, pick domain.Pi
 	}
 	if cfg.DriveTimeout <= 0 {
 		cfg.DriveTimeout = 20 * time.Second
+	}
+	if cfg.PlayTimeout <= 0 {
+		cfg.PlayTimeout = 15 * time.Second
 	}
 	if log == nil {
 		log = slog.Default()
@@ -240,7 +245,11 @@ func (s *Service) publishLocked(before, after domain.State) {
 }
 
 func (s *Service) run(a domain.Action) {
-	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.CommandTimeout)
+	timeout := s.cfg.CommandTimeout
+	if a.Kind == domain.ActionPlayTrack {
+		timeout = s.cfg.PlayTimeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	var err error
 	switch a.Kind {

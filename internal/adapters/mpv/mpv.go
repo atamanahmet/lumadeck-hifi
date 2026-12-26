@@ -87,7 +87,7 @@ func New(cfg Config, start Starter, now func() time.Time) *Player {
 		cfg.Binary = "mpv"
 	}
 	if cfg.ConnectWait <= 0 {
-		cfg.ConnectWait = 5 * time.Second
+		cfg.ConnectWait = 10 * time.Second
 	}
 	if start == nil {
 		start = execStarter(cfg.Binary)

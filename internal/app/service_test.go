@@ -456,3 +456,29 @@ func TestShuffleReplacesTheNextTrackThePlayerStartsByItself(t *testing.T) {
 		t.Errorf("state = %v track %d, want loading track 1", st.Status, st.Track)
 	}
 }
+
+type deadlineAudio struct {
+	*fakeAudio
+	left time.Duration
+}
+
+func (d *deadlineAudio) PlayTrack(ctx context.Context, track int) error {
+	if dl, ok := ctx.Deadline(); ok {
+		d.left = time.Until(dl)
+	}
+	return d.fakeAudio.PlayTrack(ctx, track)
+}
+
+func TestPlayGetsALongerTimeThanOtherAudioCommands(t *testing.T) {
+	audio := &deadlineAudio{fakeAudio: newFakeAudio()}
+	drive := &fakeDrive{}
+	drive.set(discOf("a", 2), nil)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	svc := New(audio, drive, &memStore{level: 70}, Config{CommandTimeout: time.Second, PlayTimeout: time.Minute}, nil, logger)
+
+	svc.Play(0)
+
+	if audio.left < 30*time.Second {
+		t.Errorf("time left for PlayTrack = %v, want about a minute, not the command timeout", audio.left)
+	}
+}
