@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
-	"strings"
 )
 
 const (
@@ -128,7 +128,7 @@ func checkDevice(dev string) error {
 		return fmt.Errorf("drive_device is required, use a link from ls -l %s", byIDPrefix)
 	case rawKernelName.MatchString(dev):
 		return fmt.Errorf("drive_device %s is a kernel name that changes when the drive reconnects, use a link from %s", dev, byIDPrefix)
-	case !strings.HasPrefix(dev, byIDPrefix):
+	case path.Clean(dev) != dev || path.Dir(dev)+"/" != byIDPrefix:
 		return fmt.Errorf("drive_device must be a link under %s", byIDPrefix)
 	}
 	return nil

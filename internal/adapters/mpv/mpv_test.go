@@ -486,3 +486,13 @@ func TestMpvIsNotStartedOverARegularFileAtTheSocketPath(t *testing.T) {
 		t.Errorf("mpv starts = %d, want 0", n)
 	}
 }
+
+func TestMpvSocketFolderIsCreatedWhenMissing(t *testing.T) {
+	r := newRig(t)
+	r.socket = filepath.Join(filepath.Dir(r.socket), "new", "m.sock")
+	r.p.cfg.Socket = r.socket
+
+	if err := r.p.PlayTrack(ctx(t), 1); err != nil {
+		t.Fatalf("PlayTrack error = %v, want nil", err)
+	}
+}

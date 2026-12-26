@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -219,6 +220,9 @@ func (p *Player) ensure(ctx context.Context) error {
 	volume := p.volume
 	p.mu.Unlock()
 
+	if err := os.MkdirAll(filepath.Dir(p.cfg.Socket), 0o700); err != nil {
+		return fmt.Errorf("mpv socket folder: %v: %w", err, domain.ErrPlayerUnavailable)
+	}
 	if err := sockfile.RemoveStale(p.cfg.Socket); err != nil {
 		return fmt.Errorf("mpv socket: %v: %w", err, domain.ErrPlayerUnavailable)
 	}
