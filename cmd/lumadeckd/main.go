@@ -17,6 +17,7 @@ import (
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/filestate"
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/metadata"
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/mpv"
+	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/udev"
 	"github.com/atamanahmet/lumadeck-hifi/internal/app"
 	"github.com/atamanahmet/lumadeck-hifi/internal/config"
 	"github.com/atamanahmet/lumadeck-hifi/internal/server"
@@ -71,7 +72,8 @@ func run() error {
 	}, nil, nil)
 	meta := metadata.NewClient("lumadeck-hifi/"+version+" ( "+repoURL+" )", maxCoverBytes)
 	cache := metadata.NewCache(filepath.Join(filepath.Dir(cfg.StatePath), "meta"), maxCacheEntries)
-	svc := app.New(audio, drv, store, app.Config{}, nil, log, app.WithMetadata(meta, cache))
+	changed := make(chan struct{}, 1)
+	svc := app.New(audio, drv, store, app.Config{}, nil, log, app.WithMetadata(meta, cache), app.WithDiscChanges(changed))
 
 	ln, err := server.Listen(cfg.SocketPath)
 	if err != nil {
@@ -90,6 +92,14 @@ func run() error {
 	go func() {
 		defer wg.Done()
 		svc.Run(ctx)
+	}()
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if err := udev.New(drv.Path()).Run(ctx, changed); err != nil {
+			log.Warn("disc changes are not watched, the disc is read at the next play", "error", err)
+		}
 	}()
 
 	log.Info("listening", "socket", cfg.SocketPath, "version", version)

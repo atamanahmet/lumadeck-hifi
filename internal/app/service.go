@@ -36,6 +36,7 @@ type Service struct {
 	metaSrc   MetaSource
 	metaCache MetaCache
 	metaReq   chan domain.Disc
+	changes   <-chan struct{}
 }
 
 // New returns a service. A nil pick makes shuffle random.
@@ -66,14 +67,13 @@ func New(audio Audio, drive Drive, store VolumeStore, cfg Config, pick domain.Pi
 
 // Run handles audio events until ctx ends.
 func (s *Service) Run(ctx context.Context) {
+	var wg sync.WaitGroup
+	defer wg.Wait()
 	if s.metaSrc != nil {
-		var wg sync.WaitGroup
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			s.metaLoop(ctx)
-		}()
-		defer wg.Wait()
+		wg.Go(func() { s.metaLoop(ctx) })
+	}
+	if s.changes != nil {
+		wg.Go(func() { s.changeLoop(ctx) })
 	}
 	events := s.audio.Events()
 	for {
