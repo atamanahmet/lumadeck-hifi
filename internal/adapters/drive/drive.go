@@ -97,9 +97,11 @@ func (d *Drive) classify(ctx context.Context, err error, out string) error {
 var tocLine = regexp.MustCompile(`^\s*(\d+)\.\s+(\d+)\s+\[[^\]]*\]\s+(\d+)\s+\[`)
 
 // ParseTOC reads the table printed by cdparanoia -Q. It returns the tracks and
-// a disc id made from the table.
+// a disc id made from the table. The table lists audio tracks only, so it can
+// start above 1. The returned tracks are numbered from 1.
 func ParseTOC(out string) ([]domain.Track, string, error) {
 	var tracks []domain.Track
+	first := 0
 	h := sha1.New()
 	for _, line := range strings.Split(out, "\n") {
 		m := tocLine.FindStringSubmatch(line)
@@ -109,11 +111,14 @@ func ParseTOC(out string) ([]domain.Track, string, error) {
 		n, _ := strconv.Atoi(m[1])
 		length, _ := strconv.ParseInt(m[2], 10, 64)
 		begin, _ := strconv.ParseInt(m[3], 10, 64)
-		if n != len(tracks)+1 || length <= 0 {
+		if len(tracks) == 0 {
+			first = n
+		}
+		if n != first+len(tracks) || length <= 0 {
 			return nil, "", errors.New("table of contents is not in order")
 		}
 		tracks = append(tracks, domain.Track{
-			Number:  n,
+			Number:  len(tracks) + 1,
 			Length:  time.Duration(length) * time.Second / sectorsPerSecond,
 			Start:   begin,
 			Sectors: length,

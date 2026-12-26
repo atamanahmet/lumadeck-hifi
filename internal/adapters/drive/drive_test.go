@@ -74,6 +74,29 @@ func TestParseTOCGivesTheSameIDOnlyForTheSameTable(t *testing.T) {
 	}
 }
 
+func TestParseTOCNumbersFromOneWhenADataTrackComesFirst(t *testing.T) {
+	mixed := "  2.    21460 [04:46.10]    17216 [03:49.41]    no   no  2\n" +
+		"  3.    12640 [02:48.40]    38676 [08:35.51]    no   no  2\n"
+
+	tracks, _, err := ParseTOC(mixed)
+
+	if err != nil || len(tracks) != 2 {
+		t.Fatalf("ParseTOC = %d tracks, %v, want 2 tracks", len(tracks), err)
+	}
+	if tracks[0].Number != 1 || tracks[1].Number != 2 || tracks[0].Start != 17216 {
+		t.Errorf("tracks = %+v, want numbers 1 and 2, first start 17216", tracks)
+	}
+}
+
+func TestParseTOCRejectsAGapInTheTable(t *testing.T) {
+	gap := "  1.    17216 [03:49.41]        0 [00:00.00]    no   no  2\n" +
+		"  3.    12640 [02:48.40]    38676 [08:35.51]    no   no  2\n"
+
+	if _, _, err := ParseTOC(gap); err == nil {
+		t.Error("ParseTOC error = nil, want an error")
+	}
+}
+
 func TestParseTOCRejectsTextWithoutATable(t *testing.T) {
 	for _, in := range []string{"", "Unable to open disc.\n", "cdparanoia III release 10.2\n"} {
 		if _, _, err := ParseTOC(in); err == nil {
