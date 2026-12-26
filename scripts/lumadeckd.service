@@ -1,0 +1,13 @@
+[Unit]
+Description=lumadeck-hifi player service
+After=sound.target
+
+[Service]
+Type=simple
+ExecStart=%h/lumadeckd
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
