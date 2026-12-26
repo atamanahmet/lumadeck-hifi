@@ -442,3 +442,17 @@ func TestUnsubscribedSubscriberGetsNothing(t *testing.T) {
 		t.Errorf("update = %+v, want nothing", u.State)
 	}
 }
+
+func TestShuffleReplacesTheNextTrackThePlayerStartsByItself(t *testing.T) {
+	r := newRig(discOf("a", 3), nil)
+	r.svc.Play(2)
+	r.svc.onAudio(AudioEvent{Kind: AudioStarted, Track: 2})
+	r.svc.SetShuffle(true)
+
+	r.svc.onAudio(AudioEvent{Kind: AudioTrackChanged, Track: 3})
+
+	wantCalls(t, r.audio, "play 2", "play 1")
+	if st := r.svc.State(); st.Status != domain.StatusLoading || st.Track != 1 {
+		t.Errorf("state = %v track %d, want loading track 1", st.Status, st.Track)
+	}
+}

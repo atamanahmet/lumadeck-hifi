@@ -184,7 +184,7 @@ func (p *Player) Apply(e Event) Action {
 	case TrackLoaded:
 		return p.trackLoaded()
 	case TrackChanged:
-		p.trackChanged(e.Track)
+		return p.trackChanged(e.Track)
 	case PositionChanged:
 		if p.status == StatusPlaying || p.status == StatusPaused {
 			p.position = e.Position
@@ -344,14 +344,25 @@ func (p *Player) trackLoaded() Action {
 	return Action{}
 }
 
-func (p *Player) trackChanged(track int) {
+func (p *Player) trackChanged(track int) Action {
 	if p.status != StatusPlaying && p.status != StatusPaused {
-		return
+		return Action{}
 	}
 	if p.disc == nil || track < 1 || track > len(p.disc.Tracks) {
-		return
+		return Action{}
+	}
+	if p.shuffle && p.status == StatusPlaying {
+		if track == p.track {
+			return Action{}
+		}
+		a, err := p.nextShuffled()
+		if err != nil {
+			return p.halt()
+		}
+		return a
 	}
 	p.track = track
 	p.position = 0
 	p.record(track)
+	return Action{}
 }

@@ -505,21 +505,58 @@ func TestTrackLoadedIgnoredUnlessLoading(t *testing.T) {
 	check(t, "status", p.State().Status, StatusStopped)
 }
 
-func TestTrackChangedByPlayerUpdatesTrackAndShuffleHistory(t *testing.T) {
+func TestTrackChangedByPlayerUpdatesTrackAndPosition(t *testing.T) {
 	p := newReady(3, nil)
+	playLoaded(t, p, 1)
+
+	p.Apply(PositionChanged{Position: 9 * time.Second})
+	a := p.Apply(TrackChanged{Track: 2})
+
+	check(t, "action", a, Action{})
+	check(t, "track", p.State().Track, 2)
+	check(t, "position", p.State().Position, time.Duration(0))
+}
+
+func TestTrackChangedWithShuffleStartsARandomUnplayedTrack(t *testing.T) {
+	p := newReady(4, func(int) int { return 1 })
 	playLoaded(t, p, 1)
 	p.SetShuffle(true)
 
-	p.Apply(PositionChanged{Position: 9 * time.Second})
-	p.Apply(TrackChanged{Track: 2})
+	a := p.Apply(TrackChanged{Track: 2})
 
-	check(t, "track", p.State().Track, 2)
-	check(t, "position", p.State().Position, time.Duration(0))
-	a, err := p.Prev()
-	if err != nil {
-		t.Fatalf("Prev() error = %v, want nil", err)
+	check(t, "action", a, Action{Kind: ActionPlayTrack, Track: 3})
+	check(t, "status", p.State().Status, StatusLoading)
+	check(t, "track", p.State().Track, 3)
+}
+
+func TestTrackChangedWithShuffleStopsWhenEveryTrackWasPlayed(t *testing.T) {
+	p := newReady(3, func(int) int { return 0 })
+	playLoaded(t, p, 1)
+	p.SetShuffle(true)
+	for _, want := range []int{2, 3} {
+		a, err := p.Next()
+		if err != nil {
+			t.Fatalf("Next() error = %v, want nil", err)
+		}
+		check(t, "next action", a, Action{Kind: ActionPlayTrack, Track: want})
+		p.Apply(TrackLoaded{})
 	}
-	check(t, "prev action", a, Action{Kind: ActionPlayTrack, Track: 1})
+
+	a := p.Apply(TrackChanged{Track: 1})
+
+	check(t, "action", a, Action{Kind: ActionStop})
+	check(t, "status", p.State().Status, StatusStopped)
+}
+
+func TestTrackChangedToTheCurrentTrackIsIgnoredWithShuffle(t *testing.T) {
+	p := newReady(3, nil)
+	playLoaded(t, p, 2)
+	p.SetShuffle(true)
+
+	a := p.Apply(TrackChanged{Track: 2})
+
+	check(t, "action", a, Action{})
+	check(t, "status", p.State().Status, StatusPlaying)
 }
 
 func TestTrackChangedOutOfRangeIgnored(t *testing.T) {
