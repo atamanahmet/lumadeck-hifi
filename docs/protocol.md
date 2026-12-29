@@ -46,6 +46,8 @@ Rules:
 ## 4. Data types
 Times are integers in milliseconds. Track numbers are 1 based, as printed on a CD.
 
+The player plays from one of two sources: the CD, or FLAC files in its music folder. A song `path` is relative to the music folder with `/` between parts, for example `Ride the Lightning/01 Fight Fire.flac`.
+
 State, sent whole every time (so a client that missed events or just reconnected is correct after the next one):
 
     {
@@ -56,7 +58,9 @@ State, sent whole every time (so a client that missed events or just reconnected
       "shuffle": false,
       "drive": "ready",
       "disc_id": "…",
-      "error": null
+      "error": null,
+      "source": "cd",
+      "path": null
     }
 
 | Field | Values |
@@ -64,11 +68,13 @@ State, sent whole every time (so a client that missed events or just reconnected
 | `status` | `stopped`, `loading`, `playing`, `paused` |
 | `volume` | 0 to 100 |
 | `shuffle` | `true` or `false` |
-| `track` | current track number, or `null` |
+| `source` | `cd` or `files`. It is `cd` whenever `status` is `stopped` |
+| `path` | the file that is loading, playing or paused, or `null` |
+| `track` | current CD track number, or `null`. Always `null` with `source` `files` |
 | `position_ms` | position when the snapshot was made |
 | `drive` | `ready`, `no_disc`, `reading` (TOC is being read), `lost`, `not_answering` |
 | `disc_id` | opaque id of the disc, or `null`. It changes when the disc changes, so a client knows to call `disc.get` again |
-| `error` | `null`, or `{code, message}` of the error that last stopped playback. Cleared when a track starts or the disc changes. `player.stop` does not clear it |
+| `error` | `null`, or `{code, message}` of the error that last stopped playback. Cleared when a track or a song starts or the disc changes. `player.stop` does not clear it |
 
 The device path of the drive is never part of the protocol.
 
@@ -93,11 +99,36 @@ Disc:
 | `candidates` | empty, or when more than one release matched: every match as `{release, title, artist, year}`, including the selected one |
 | `has_cover` | `true` when a cover can be fetched with `disc.cover` |
 
+Song:
+
+    {"path":"Ride the Lightning/01 Fight Fire.flac","title":"Fight Fire with Fire","artist":"Metallica","album":"Ride the Lightning","genres":["Thrash Metal"],"year":1984,"number":1,"length_ms":284000,"plays":0,"added":1767000000000}
+
+| Field | Values |
+|---|---|
+| `title` | from the `TITLE` tag, else the file name without the ending |
+| `artist`, `album` | from the `ARTIST` and `ALBUM` tags, else `null` |
+| `genres` | every `GENRE` tag, at most 8, empty when there is none. After a `library` event with a new `revision`, build the genre list again |
+| `year` | first four digits of the `DATE` tag, else `null` |
+| `number` | leading digits of the `TRACKNUMBER` tag, else `null` |
+| `length_ms` | from the FLAC header, `null` when the file does not say |
+| `plays` | times played, see Play counts |
+| `added` | the file time (last change), in milliseconds since 1970 |
+
+Music folder:
+- Only files ending in `.flac` (any letter case) are songs, at any depth. Files and folders whose name starts with `.` are skipped, so are files with a broken FLAC header and names that are not UTF-8. A tag longer than 1 KiB is ignored.
+- Symbolic links inside the folder are not followed. A path is accepted only when it is a song of the library, so no path can leave the music folder.
+- The service watches the folder and reads new or changed files after it has been quiet for a few seconds. No restart or rescan command is needed. Until the first scan ends, the library can be empty, and a `library` event follows.
+- Sorting, searching and album grouping are the client's job.
+
+Play counts: a song counts once per start, when half of it or 4 minutes were heard, whichever comes first. Paused time does not count. Counts survive restarts and rescans. They belong to the path, so a renamed or moved file starts at 0.
+
+Playlist: there is one, kept as `Saved.m3u` in the music folder, one path per line. It holds at most 500 paths, and less when the paths are very long (200 KiB as JSON), so it always fits one line and one `library.play`. A path stays in the list when its file is gone. Clients hide paths that are not in the library.
+
 ## 5. Commands
 | Command | Args | Result | Errors |
 |---|---|---|---|
 | `hello` | `{client:{name,version}}` | `{server:{name,version}, versions:[1]}` | |
-| `subscribe` | `{topics:["state","position","disc"]}` | `{}` | `invalid_args` |
+| `subscribe` | `{topics:["state","position","disc","library"]}` | `{}` | `invalid_args` |
 | `player.state` | | state | |
 | `player.play` | `{track?}` | state | `no_disc`, `no_such_track`, `drive_lost`, `drive_not_answering`, `player_unavailable`, `busy` |
 | `player.pause` | | state | |
@@ -110,33 +141,47 @@ Disc:
 | `disc.get` | | disc | `no_disc` |
 | `disc.cover` | | `{mime, data}` (`data` is base64) | `no_disc`, `no_cover` |
 | `disc.select` | `{release}` | disc | `no_disc`, `invalid_args` |
+| `library.songs` | `{offset?}` | `{songs, total, revision}` | `invalid_args` |
+| `library.play` | `{paths, index?}` | state | `invalid_args`, `no_such_file`, `player_unavailable`, `busy` |
+| `playlist.get` | | `{paths}` | |
+| `playlist.add` | `{paths}` | `{paths}` | `invalid_args`, `no_such_file`, `playlist_full` |
+| `playlist.remove` | `{paths}` | `{paths}` | `invalid_args` |
 
 Meaning:
 - `hello`: optional. Tells the client what the server speaks.
-- `subscribe`: sets which topics this connection receives. Replaces the old set. Leaving `topics` out means all. An empty list means none. Right after the reply the server sends the current `state` (and `disc`) event if subscribed.
-- `player.play` without `track`: resumes when paused, otherwise starts at track 1. With `track`: starts that track.
-- `player.next` on the last track and `player.prev` on the first track return `no_such_track`. No wrap around. While stopped there is no current track: `player.next` starts track 1 and `player.prev` returns `no_such_track`.
-- While `drive` is `reading`, `player.play`, `player.next` and `player.prev` return `busy`.
+- `subscribe`: sets which topics this connection receives. Replaces the old set. Leaving `topics` out means all. An empty list means none. Right after the reply the server sends the current `state`, `disc` and `library` events that are subscribed.
+- `player.play` without `track`: resumes when paused (CD or file), does nothing when playing, otherwise starts the CD at track 1. With `track`: starts that CD track and ends file playback. When it fails, file playback goes on.
+- `player.next` on the last track or song and `player.prev` on the first return `no_such_track`. No wrap around. While stopped there is no current track: `player.next` starts CD track 1 and `player.prev` returns `no_such_track`.
+- While `drive` is `reading`, `player.play`, `player.next` and `player.prev` return `busy` for the CD. File playback does not depend on the drive.
 - Commands that do nothing because they are already true (`pause` while paused, `stop` while stopped) succeed.
-- `busy`: while `status` is `loading`, only track changes are refused (`player.play` with a track, `player.next`, `player.prev`). Do not queue them. `player.pause`, `player.stop`, `player.volume`, `player.shuffle` and `drive.eject` are accepted. Not tested on the drive.
+- `busy`: while `status` is `loading`, only track changes are refused (`player.play` with a track, `player.next`, `player.prev`). Do not queue them. `library.play` is refused too. `player.pause`, `player.stop`, `player.volume`, `player.shuffle` and `drive.eject` are accepted. Not tested on the drive.
 - `player.pause` while `loading`: the service remembers it, and when loading ends the status becomes `paused`, not `playing`. Not tested with `mpv`.
 - `player.volume`: sets the level and succeeds when the level is already set. It is the `mpv` software volume, 0 to 100, no boost. The last level is remembered after a restart and used as the default (user). Where it is stored is not decided.
 - `player.shuffle`: with shuffle on, `player.next` picks a random track that was not played yet, and `player.prev` goes back through the tracks already played. When every track was played, `player.next` returns `no_such_track`. Turning shuffle off keeps the current track and continues in order from it. Proposed, not decided.
-- `drive.eject`: stops playback first. Afterwards `drive` becomes `no_disc`.
+- `drive.eject`: stops CD playback first. File playback goes on. Afterwards `drive` becomes `no_disc`. A disc change or a drive error does not stop file playback either.
 - `disc.select`: picks another release from `candidates`. The service uses the first match until a client selects one, and remembers the choice for this disc. The reply is the disc right after the change: `has_cover` is `false` until the cover of the new release is loaded, and a `disc` event follows. `invalid_args` when `release` is missing or not in `candidates`.
 - `disc.cover`: the cover is sent only on request, never in events. `mime` comes from the image bytes. A cover that is too big counts as no cover. The limit is a server setting (150 KiB now, so the base64 reply stays under the 256 KiB line limit).
 - Metadata never blocks playback. A `disc` event is sent when the lookup ends and again when the cover is loaded. The service does not retry a failed lookup until the disc changes.
+- `library.songs`: songs in a fixed order (folder by folder, clients sort as they like), starting at `offset` (0 when left out), as many as fit well under the line limit. `total` is the number of songs. An `offset` at or past `total` gives an empty list. The client asks again until it has `total`, and starts over when `revision` differs. Compare `revision` only for equality.
+- `library.play`: plays `paths` in the order given (1 to 500, repeats allowed), starting at `paths[index]` (0 based, 0 when left out), and stops after the last one. If any path is not a song, `no_such_file` is returned and nothing changes. `player.pause`, `player.stop`, `player.next`, `player.prev`, `player.volume` and `player.shuffle` work on these songs as on a disc. If a file cannot be played when its turn comes, playback stops and `state.error` says why. No gapless playback.
+- `playlist.add`: puts paths at the end and skips those already there. It adds all or none.
+- `playlist.remove`: paths that are not in the list are ignored.
 
 ## 6. Events
 | Event | Sent when | Data |
 |---|---|---|
 | `state` | anything in the state changes except the position | state |
-| `position` | at a limited rate while playing, about once a second | `{track, position_ms}` |
+| `position` | at a limited rate while playing, about once a second | `{track, position_ms, path}`. `track` is `null` for files, `path` is `null` for the CD |
 | `disc` | the disc, its tracks or its metadata changed | disc |
+| `library` | songs, the playlist or a play count changed | `{revision, playlist_revision, played}` |
+
+- `library.revision` changes only when songs are added, removed or changed. Fetch the songs again then.
+- `library.playlist_revision` changes when the playlist changes. Call `playlist.get` then.
+- `library.played` is `null`, or `{path, plays}` of the song counted last. Update that one song. A count does not change `revision`, so a play never makes a client fetch the whole library.
 
 - Topics for `subscribe` are the event names.
 - Position events are rate limited because Wi-Fi is slow (about 350 KB/s). A client may interpolate between them.
-- A slow client is not disconnected for being slow. For each connection the server keeps only the newest `state`, `position` and `disc`. A newer one replaces an older one that was not sent yet. This is safe because `state` and `disc` are full snapshots. Replies are never dropped. Memory per client stays bounded.
+- A slow client is not disconnected for being slow. For each connection the server keeps only the newest `state`, `position`, `disc` and `library`. A newer one replaces an older one that was not sent yet. This is safe because `state` and `disc` are full snapshots. Replies are never dropped. Memory per client stays bounded.
 - A connection that cannot be written to for a long time is closed. The client reconnects and subscribes again.
 
 ## 7. Errors
@@ -153,6 +198,8 @@ Meaning:
 | `drive_not_answering` | the drive does not answer. The user should replug it |
 | `player_unavailable` | the service cannot reach `mpv` |
 | `no_cover` | no cover for this disc |
+| `no_such_file` | the path is not a song of the library, or the file cannot be played |
+| `playlist_full` | the playlist limit is reached |
 | `internal` | a bug. The message helps the log, not the client |
 
 There is no automatic retry and no USB reset anywhere in the service. After `drive_lost` the client decides when to try `player.play` again.
@@ -179,9 +226,9 @@ There is no automatic retry and no USB reset anywhere in the service. After `dri
 
 ## 10. Not decided
 - Socket path and how remote clients reach it.
-- The maximum line size clients must accept (256 KiB proposed). The connection limit, the cover size limit, the position rate and the write timeout are server settings, not contract.
+- The maximum line size clients must accept (256 KiB probably). The connection limit, the cover size limit, the position rate and the write timeout are server settings, not contract.
 - `busy` rules for `player.stop` and `drive.eject` while loading.
 - Seek and repeat. Not in v1.
 - Volume: where the last level is stored.
 - Shuffle: the exact rules above, and the gap between tracks (see the handoff).
-- Files and FLAC library commands. They come later as new commands in the same version.
+- Formats other than FLAC.
