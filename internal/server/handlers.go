@@ -103,8 +103,6 @@ func (s *Server) subscribe(req protocol.Request, sub *app.Subscription) (any, fu
 				topics |= app.TopicDisc
 			case protocol.TopicLibrary:
 				topics |= app.TopicLibrary
-			default:
-				return nil, nil, &protocol.Error{Code: protocol.CodeInvalidArgs, Message: fmt.Sprintf("unknown topic %q", name)}
 			}
 		}
 	}

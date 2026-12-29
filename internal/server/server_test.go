@@ -256,13 +256,16 @@ func TestSubscribeTopicsFilterEvents(t *testing.T) {
 	}
 }
 
-func TestUnknownTopicIsRejected(t *testing.T) {
+func TestUnknownTopicIsIgnored(t *testing.T) {
 	c := newEnv(t, Options{}).dial()
 
-	reply := c.call(`{"v":1,"id":"1","cmd":"subscribe","args":{"topics":["volume"]}}`)
+	reply := c.call(`{"v":1,"id":"1","cmd":"subscribe","args":{"topics":["volume","disc"]}}`)
 
-	if errCode(reply) != "invalid_args" {
-		t.Errorf("reply = %v, want invalid_args", reply)
+	if reply["ok"] != true {
+		t.Fatalf("reply = %v, want ok", reply)
+	}
+	if m := c.recv(); m["event"] != "disc" {
+		t.Errorf("first event = %v, want disc", m["event"])
 	}
 }
 

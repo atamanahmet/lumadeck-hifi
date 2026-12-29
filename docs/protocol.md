@@ -150,7 +150,7 @@ Playlist: there is one, kept as `Saved.m3u` in the music folder, one path per li
 
 Meaning:
 - `hello`: optional. Tells the client what the server speaks.
-- `subscribe`: sets which topics this connection receives. Replaces the old set. Leaving `topics` out means all. An empty list means none. Right after the reply the server sends the current `state`, `disc` and `library` events that are subscribed.
+- `subscribe`: sets which topics this connection receives. Replaces the old set. Leaving `topics` out means all. An empty list means none. Unknown topic names are ignored, so a newer client still gets the events an older server has. Right after the reply the server sends the current `state`, `disc` and `library` events that are subscribed.
 - `player.play` without `track`: resumes when paused (CD or file), does nothing when playing, otherwise starts the CD at track 1. With `track`: starts that CD track and ends file playback. When it fails, file playback goes on.
 - `player.next` on the last track or song and `player.prev` on the first return `no_such_track`. No wrap around. While stopped there is no current track: `player.next` starts CD track 1 and `player.prev` returns `no_such_track`.
 - While `drive` is `reading`, `player.play`, `player.next` and `player.prev` return `busy` for the CD. File playback does not depend on the drive.
