@@ -27,6 +27,28 @@ func TestDeleteRemovesSongsAndWholeFolders(t *testing.T) {
 	}
 }
 
+func TestDeleteRemovesAPictureAndKeepsItsSongs(t *testing.T) {
+	root := t.TempDir()
+	song := write(t, root, "Album/1.flac", header)
+	pictures := []string{"Album/cover.jpg", "Album/art-2.JPEG", "Album/art-3.png"}
+	for _, p := range pictures {
+		write(t, root, p, header)
+	}
+
+	if err := New(root, nil, slog.Default()).Delete(pictures); err != nil {
+		t.Fatalf("Delete(%q) error = %v, want nil", pictures, err)
+	}
+
+	for _, p := range pictures {
+		if _, err := os.Stat(filepath.Join(root, p)); !os.IsNotExist(err) {
+			t.Errorf("%s still exists", p)
+		}
+	}
+	if _, err := os.Stat(song); err != nil {
+		t.Errorf("%s was removed", song)
+	}
+}
+
 func TestDeleteRefusesEverythingElseAndRemovesNothing(t *testing.T) {
 	parent := t.TempDir()
 	root := filepath.Join(parent, "Music")
