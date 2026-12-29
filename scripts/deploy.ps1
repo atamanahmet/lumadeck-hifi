@@ -35,6 +35,6 @@ try {
 Get-Item "$root/bin/lumadeckd", "$root/bin/lumadeckctl" | ForEach-Object { "{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB) }
 if ($BuildOnly) { return }
 
-scp "$root/bin/lumadeckd" "$root/bin/lumadeckctl" "${Target}:~/"
+scp "$root/bin/lumadeckd" "$root/bin/lumadeckctl" "$root/scripts/lumadeckd.service" "${Target}:~/"
 if ($LASTEXITCODE -ne 0) { throw "scp failed" }
 "Copied. On the Pi: chmod +x ~/lumadeckd ~/lumadeckctl, then run ~/lumadeckd"

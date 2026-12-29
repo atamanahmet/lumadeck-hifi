@@ -199,6 +199,15 @@ func (p *Player) Stop(ctx context.Context) error {
 	return p.ifConnected(ctx, "stop")
 }
 
+// Seek moves to pos in the loaded file. Reports of the old position, still on
+// their way, are held back for a second.
+func (p *Player) Seek(ctx context.Context, pos time.Duration) error {
+	p.mu.Lock()
+	p.lastPos = p.now()
+	p.mu.Unlock()
+	return p.ifConnected(ctx, "seek", pos.Seconds(), "absolute")
+}
+
 // SetVolume sets the volume, now and for the next time mpv is started.
 func (p *Player) SetVolume(ctx context.Context, level int) error {
 	p.mu.Lock()

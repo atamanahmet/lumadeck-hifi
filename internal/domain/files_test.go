@@ -1,6 +1,10 @@
 package domain
 
-import "testing"
+import (
+	"errors"
+	"testing"
+	"time"
+)
 
 func playing(t *testing.T, p *Player, paths []string, index int) {
 	t.Helper()
@@ -84,4 +88,20 @@ func TestForgetDropsDeletedFilesFromTheQueue(t *testing.T) {
 	a = p.Forget([]string{"a"})
 	check(t, "action for the current folder", a, Action{Kind: ActionStop})
 	check(t, "status", p.State().Status, StatusStopped)
+}
+
+func TestSeekMovesOnlyAFile(t *testing.T) {
+	p := NewPlayer(50, nil)
+	if _, err := p.Seek(time.Second); !errors.Is(err, ErrNotSeekable) {
+		t.Fatalf("Seek while stopped error = %v, want ErrNotSeekable", err)
+	}
+	p.PlayFiles([]string{"a.flac"}, 0)
+	if _, err := p.Seek(time.Second); !errors.Is(err, ErrBusy) {
+		t.Fatalf("Seek while loading error = %v, want ErrBusy", err)
+	}
+	p.Apply(TrackLoaded{})
+	a, err := p.Seek(42 * time.Second)
+	if err != nil || a.Kind != ActionSeek || a.Position != 42*time.Second || p.State().Position != 42*time.Second {
+		t.Fatalf("Seek = %+v, %v, state %v, want a seek to 42s", a, err, p.State().Position)
+	}
 }

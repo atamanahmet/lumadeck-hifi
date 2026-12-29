@@ -4,11 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/atamanahmet/lumadeck-hifi/internal/app"
 	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
 	"github.com/atamanahmet/lumadeck-hifi/internal/protocol"
 )
+
+// maxSeek keeps a position within the range of a duration.
+const maxSeek = 100 * time.Hour
 
 func (s *Server) dispatch(line []byte, sub *app.Subscription) (reply []byte, after func()) {
 	req, perr := protocol.ParseRequest(line)
@@ -39,17 +43,19 @@ func (s *Server) execute(req protocol.Request, sub *app.Subscription) (any, func
 	case "subscribe":
 		return s.subscribe(req, sub)
 	case "player.state":
-		return stateData(s.be.State()), nil, nil
+		return s.stateData(s.be.State()), nil, nil
 	case "player.play":
 		return s.play(req)
 	case "player.pause":
-		return state(s.be.Pause())
+		return s.state(s.be.Pause())
 	case "player.stop":
-		return state(s.be.Stop())
+		return s.state(s.be.Stop())
 	case "player.next":
-		return state(s.be.Next())
+		return s.state(s.be.Next())
 	case "player.prev":
-		return state(s.be.Prev())
+		return s.state(s.be.Prev())
+	case "player.seek":
+		return s.seek(req)
 	case "player.volume":
 		return s.volume(req)
 	case "player.shuffle":
@@ -121,7 +127,7 @@ func (s *Server) play(req protocol.Request) (any, func(), *protocol.Error) {
 		}
 		track = *args.Track
 	}
-	return state(s.be.Play(track))
+	return s.state(s.be.Play(track))
 }
 
 func (s *Server) selectRelease(req protocol.Request) (any, func(), *protocol.Error) {
@@ -140,6 +146,17 @@ func (s *Server) selectRelease(req protocol.Request) (any, func(), *protocol.Err
 	return discData(&d), nil, nil
 }
 
+func (s *Server) seek(req protocol.Request) (any, func(), *protocol.Error) {
+	var args protocol.SeekArgs
+	if perr := protocol.DecodeArgs(req.Args, &args); perr != nil {
+		return nil, nil, perr
+	}
+	if args.PositionMS == nil || *args.PositionMS < 0 || *args.PositionMS > maxSeek.Milliseconds() {
+		return nil, nil, &protocol.Error{Code: protocol.CodeInvalidArgs, Message: "position_ms is required, 0 or more"}
+	}
+	return s.state(s.be.Seek(time.Duration(*args.PositionMS) * time.Millisecond))
+}
+
 func (s *Server) volume(req protocol.Request) (any, func(), *protocol.Error) {
 	var args protocol.VolumeArgs
 	if perr := protocol.DecodeArgs(req.Args, &args); perr != nil {
@@ -148,7 +165,7 @@ func (s *Server) volume(req protocol.Request) (any, func(), *protocol.Error) {
 	if args.Level == nil {
 		return nil, nil, &protocol.Error{Code: protocol.CodeInvalidArgs, Message: "level is required"}
 	}
-	return state(s.be.SetVolume(*args.Level))
+	return s.state(s.be.SetVolume(*args.Level))
 }
 
 func (s *Server) shuffle(req protocol.Request) (any, func(), *protocol.Error) {
@@ -159,14 +176,14 @@ func (s *Server) shuffle(req protocol.Request) (any, func(), *protocol.Error) {
 	if args.Enabled == nil {
 		return nil, nil, &protocol.Error{Code: protocol.CodeInvalidArgs, Message: "enabled is required"}
 	}
-	return state(s.be.SetShuffle(*args.Enabled))
+	return s.state(s.be.SetShuffle(*args.Enabled))
 }
 
-func state(st domain.State, err error) (any, func(), *protocol.Error) {
+func (s *Server) state(st domain.State, err error) (any, func(), *protocol.Error) {
 	if err != nil {
 		return nil, nil, fail(err)
 	}
-	return stateData(st), nil, nil
+	return s.stateData(st), nil, nil
 }
 
 func fail(err error) *protocol.Error {
@@ -197,13 +214,15 @@ func codeOf(err error) string {
 		return protocol.CodeNoCover
 	case errors.Is(err, domain.ErrNoSuchFile):
 		return protocol.CodeNoSuchFile
+	case errors.Is(err, domain.ErrNotSeekable):
+		return protocol.CodeNotSeekable
 	case errors.Is(err, domain.ErrPlaylistFull):
 		return protocol.CodePlaylistFull
 	}
 	return protocol.CodeInternal
 }
 
-func stateData(st domain.State) protocol.StateData {
+func (s *Server) stateData(st domain.State) protocol.StateData {
 	d := protocol.StateData{
 		Status:     statusName(st.Status),
 		PositionMS: st.Position.Milliseconds(),
@@ -215,6 +234,7 @@ func stateData(st domain.State) protocol.StateData {
 	}
 	if st.Path != "" {
 		d.Source = protocol.SourceFiles
+		d.Song = s.songRef(st.Path)
 	}
 	if st.Track > 0 {
 		d.Track = &st.Track
@@ -226,6 +246,23 @@ func stateData(st domain.State) protocol.StateData {
 		d.Error = &protocol.ErrorData{Code: codeOf(st.Err), Message: st.Err.Error()}
 	}
 	return d
+}
+
+// songRef returns what a client shows of a song, or nil when it is gone.
+func (s *Server) songRef(path string) *protocol.SongRef {
+	if s.opt.Library == nil {
+		return nil
+	}
+	song, ok := s.opt.Library.Song(path)
+	if !ok {
+		return nil
+	}
+	return &protocol.SongRef{
+		Title:    song.Title,
+		Artist:   optional(song.Artist),
+		Album:    optional(song.Album),
+		LengthMS: optional(song.Length.Milliseconds()),
+	}
 }
 
 func statusName(s domain.Status) string {

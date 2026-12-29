@@ -102,6 +102,7 @@ var (
 	ErrNoRelease         = errors.New("no such release to choose")
 	ErrNoSuchFile        = errors.New("no such file")
 	ErrPlaylistFull      = errors.New("the playlist is full")
+	ErrNotSeekable       = errors.New("only a playing or paused file can seek")
 )
 
 // ActionKind says what the caller must do after a command or an event.
@@ -117,15 +118,19 @@ const (
 	ActionSetVolume
 	ActionEject
 	ActionPlayFile
+	ActionSeek
 )
 
 // Action is the work for an adapter. Track is used by ActionPlayTrack.
 // Path is used by ActionPlayFile. Level is used by ActionSetVolume. ActionEject means stop the player, then eject.
+// Position is used by ActionSeek.
 type Action struct {
 	Kind  ActionKind
 	Track int
 	Level int
 	Path  string
+
+	Position time.Duration
 }
 
 // Event is something an adapter reports to the player.

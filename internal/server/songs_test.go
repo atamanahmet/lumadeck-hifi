@@ -3,8 +3,10 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
 	"github.com/atamanahmet/lumadeck-hifi/internal/protocol"
@@ -15,6 +17,15 @@ type fixedLibrary []domain.Song
 func (l fixedLibrary) Songs() ([]domain.Song, int64) { return l, 7 }
 func (l fixedLibrary) Has([]string) bool             { return true }
 func (l fixedLibrary) Delete([]string) error         { return nil }
+
+func (l fixedLibrary) Song(path string) (domain.Song, bool) {
+	for _, s := range l {
+		if s.Path == path {
+			return s, true
+		}
+	}
+	return domain.Song{}, false
+}
 
 func TestLibrarySongsPagesStayUnderTheLineLimit(t *testing.T) {
 	var lib fixedLibrary
@@ -68,5 +79,20 @@ func TestLibrarySongsSendsNullForMissingValuesAndRefusesABadOffset(t *testing.T)
 	line, _ = s.dispatch([]byte(`{"v":1,"id":"3","cmd":"library.songs","args":{"offset":9}}`), nil)
 	if !strings.Contains(string(line), `"songs":[],"total":1`) {
 		t.Errorf("reply = %s, want an empty page", line)
+	}
+}
+
+func TestStateNamesThePlayingSongAndHasNoneForTheCD(t *testing.T) {
+	c := newEnv(t, Options{Library: fixedLibrary{{Path: "a/b.flac", Title: "Song", Artist: "Band", Length: 2 * time.Second}}}).dial()
+
+	cd := result(t, c.call(`{"v":1,"id":"1","cmd":"player.state"}`))
+	file := result(t, c.call(`{"v":1,"id":"2","cmd":"library.play","args":{"paths":["a/b.flac"]}}`))
+
+	if cd["song"] != nil {
+		t.Errorf("song without a file = %v, want null", cd["song"])
+	}
+	want := map[string]any{"title": "Song", "artist": "Band", "album": nil, "length_ms": float64(2000)}
+	if !reflect.DeepEqual(file["song"], want) {
+		t.Errorf("song = %v, want %v", file["song"], want)
 	}
 }

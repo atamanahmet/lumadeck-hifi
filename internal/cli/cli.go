@@ -38,6 +38,7 @@ var commands = map[string]command{
 	"stop":    {proto: "player.stop", usage: "stop", build: noParams, render: renderState},
 	"next":    {proto: "player.next", usage: "next", build: noParams, render: renderState},
 	"prev":    {proto: "player.prev", usage: "prev", build: noParams, render: renderState},
+	"seek":    {proto: "player.seek", usage: "seek <seconds>", build: seekArgs, render: renderState},
 	"volume":  {proto: "player.volume", usage: "volume <0-100>", build: volumeArgs, render: renderState},
 	"shuffle": {proto: "player.shuffle", usage: "shuffle on|off", build: shuffleArgs, render: renderState},
 	"eject":   {proto: "drive.eject", usage: "eject", build: noParams, render: renderMessage("ejected")},
@@ -51,7 +52,7 @@ var commands = map[string]command{
 	"playlist-remove": {proto: "playlist.remove", usage: "playlist-remove <path>...", build: pathArgs, render: renderPlaylist},
 }
 
-var order = []string{"status", "play", "pause", "stop", "next", "prev", "volume", "shuffle", "eject", "disc", "select", "cover", "songs", "play-files", "delete", "playlist", "playlist-add", "playlist-remove", "watch"}
+var order = []string{"status", "play", "pause", "stop", "next", "prev", "seek", "volume", "shuffle", "eject", "disc", "select", "cover", "songs", "play-files", "delete", "playlist", "playlist-add", "playlist-remove", "watch"}
 
 // Run runs lumadeckctl with the given arguments and returns the exit code.
 // It exits 0 on success, 1 when the service answers with an error or cannot be
@@ -239,6 +240,18 @@ func playArgs(params []string) (any, error) {
 		return protocol.PlayArgs{Track: &n}, nil
 	}
 	return nil, errors.New("too many arguments")
+}
+
+func seekArgs(params []string) (any, error) {
+	if len(params) != 1 {
+		return nil, errors.New("one position in seconds is needed")
+	}
+	n, err := strconv.ParseUint(params[0], 10, 32)
+	if err != nil {
+		return nil, errors.New("position must be whole seconds from 0")
+	}
+	ms := int64(n) * 1000
+	return protocol.SeekArgs{PositionMS: &ms}, nil
 }
 
 func volumeArgs(params []string) (any, error) {

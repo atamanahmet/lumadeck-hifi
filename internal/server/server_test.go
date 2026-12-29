@@ -22,13 +22,14 @@ var _ Backend = (*app.Service)(nil)
 
 type fakeAudio struct{ events chan app.AudioEvent }
 
-func (f *fakeAudio) PlayTrack(context.Context, int) error   { return nil }
-func (f *fakeAudio) PlayFile(context.Context, string) error { return nil }
-func (f *fakeAudio) Pause(context.Context) error            { return nil }
-func (f *fakeAudio) Resume(context.Context) error           { return nil }
-func (f *fakeAudio) Stop(context.Context) error             { return nil }
-func (f *fakeAudio) SetVolume(context.Context, int) error   { return nil }
-func (f *fakeAudio) Events() <-chan app.AudioEvent          { return f.events }
+func (f *fakeAudio) PlayTrack(context.Context, int) error      { return nil }
+func (f *fakeAudio) PlayFile(context.Context, string) error    { return nil }
+func (f *fakeAudio) Pause(context.Context) error               { return nil }
+func (f *fakeAudio) Resume(context.Context) error              { return nil }
+func (f *fakeAudio) Stop(context.Context) error                { return nil }
+func (f *fakeAudio) Seek(context.Context, time.Duration) error { return nil }
+func (f *fakeAudio) SetVolume(context.Context, int) error      { return nil }
+func (f *fakeAudio) Events() <-chan app.AudioEvent             { return f.events }
 
 type fakeDrive struct {
 	mu   sync.Mutex

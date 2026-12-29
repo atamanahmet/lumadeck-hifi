@@ -66,6 +66,14 @@ func (l *Library) Has(paths []string) bool {
 	return true
 }
 
+// Song returns the song at path.
+func (l *Library) Song(path string) (domain.Song, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	s, ok := l.byPath[path]
+	return s, ok
+}
+
 // Length returns the length of a song, or 0 when it is not known.
 func (l *Library) Length(path string) time.Duration {
 	l.mu.Lock()

@@ -47,9 +47,10 @@ func (f *fakeAudio) PlayTrack(_ context.Context, t int) error {
 func (f *fakeAudio) PlayFile(_ context.Context, path string) error {
 	return f.record("file " + path)
 }
-func (f *fakeAudio) Pause(context.Context) error  { return f.record("pause") }
-func (f *fakeAudio) Resume(context.Context) error { return f.record("resume") }
-func (f *fakeAudio) Stop(context.Context) error   { return f.record("stop") }
+func (f *fakeAudio) Pause(context.Context) error               { return f.record("pause") }
+func (f *fakeAudio) Resume(context.Context) error              { return f.record("resume") }
+func (f *fakeAudio) Stop(context.Context) error                { return f.record("stop") }
+func (f *fakeAudio) Seek(context.Context, time.Duration) error { return nil }
 func (f *fakeAudio) SetVolume(_ context.Context, l int) error {
 	return f.record(fmt.Sprintf("volume %d", l))
 }

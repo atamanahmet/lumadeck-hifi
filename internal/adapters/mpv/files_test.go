@@ -3,6 +3,7 @@ package mpv
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/atamanahmet/lumadeck-hifi/internal/app"
 )
@@ -48,4 +49,34 @@ func TestPlayTrackAfterAFileLoadsTheDiscAndKeepsItsTrack(t *testing.T) {
 
 	r.wantEvent(app.AudioStarted, 3)
 	r.wantCommand("loadfile cdda://")
+}
+
+func TestSeekAsksForTheAbsolutePosition(t *testing.T) {
+	r := newRig(t)
+	r.playFile("a.flac")
+	r.wantFileEvent(app.AudioStarted, "a.flac")
+
+	if err := r.p.Seek(ctx(t), 42*time.Second); err != nil {
+		t.Fatalf("Seek error = %v, want nil", err)
+	}
+
+	r.wantCommand("seek 42 absolute")
+}
+
+func TestSeekHoldsBackTheOldPosition(t *testing.T) {
+	r := newRig(t)
+	r.playFile("a.flac")
+	r.wantFileEvent(app.AudioStarted, "a.flac")
+	if err := r.p.Seek(ctx(t), 42*time.Second); err != nil {
+		t.Fatalf("Seek error = %v, want nil", err)
+	}
+
+	r.fake.timePos(3)
+	r.wantNoEvent()
+	r.advance(time.Second)
+	r.fake.timePos(43)
+
+	if e := r.next(); e.Kind != app.AudioPosition || e.Position != 43*time.Second {
+		t.Errorf("event = %+v, want position 43s", e)
+	}
 }

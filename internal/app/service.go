@@ -219,6 +219,11 @@ func (s *Service) Prev() (domain.State, error) {
 	return s.command(func(p *domain.Player) (domain.Action, error) { return p.Prev() })
 }
 
+// Seek moves the current file to pos.
+func (s *Service) Seek(pos time.Duration) (domain.State, error) {
+	return s.command(func(p *domain.Player) (domain.Action, error) { return p.Seek(pos) })
+}
+
 // SetVolume sets the volume level.
 func (s *Service) SetVolume(level int) (domain.State, error) {
 	return s.command(func(p *domain.Player) (domain.Action, error) { return p.SetVolume(level) })
@@ -329,6 +334,15 @@ func (s *Service) run(a domain.Action) {
 	case domain.ActionEject:
 		s.eject(ctx)
 		return
+	case domain.ActionSeek:
+		err = s.audio.Seek(ctx, a.Position)
+		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+			s.log.Warn("seek failed", "error", err)
+			return
+		}
+		if err == nil {
+			s.onPosition(a.Position)
+		}
 	}
 	if err != nil {
 		s.audioError(err)

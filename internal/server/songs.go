@@ -81,7 +81,7 @@ func (s *Server) playFiles(req protocol.Request) (any, func(), *protocol.Error) 
 	if s.opt.Library == nil || !s.opt.Library.Has(args.Paths) {
 		return nil, nil, fail(domain.ErrNoSuchFile)
 	}
-	return state(s.be.PlayFiles(args.Paths, args.Index))
+	return s.state(s.be.PlayFiles(args.Paths, args.Index))
 }
 
 func (s *Server) deleteFiles(req protocol.Request) (any, func(), *protocol.Error) {

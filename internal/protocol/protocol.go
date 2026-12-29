@@ -24,6 +24,7 @@ const (
 	CodeNoCover            = "no_cover"
 	CodeNoSuchFile         = "no_such_file"
 	CodePlaylistFull       = "playlist_full"
+	CodeNotSeekable        = "not_seekable"
 	CodeInternal           = "internal"
 )
 
@@ -96,6 +97,11 @@ type PlayArgs struct {
 	Track *int `json:"track"`
 }
 
+// SeekArgs are the args of player.seek.
+type SeekArgs struct {
+	PositionMS *int64 `json:"position_ms"`
+}
+
 // VolumeArgs are the args of player.volume.
 type VolumeArgs struct {
 	Level *int `json:"level"`
@@ -140,6 +146,15 @@ type StateData struct {
 	Error      *ErrorData `json:"error"`
 	Source     string     `json:"source"`
 	Path       *string    `json:"path"`
+	Song       *SongRef   `json:"song"`
+}
+
+// SongRef names the file that is loading, playing or paused.
+type SongRef struct {
+	Title    string  `json:"title"`
+	Artist   *string `json:"artist"`
+	Album    *string `json:"album"`
+	LengthMS *int64  `json:"length_ms"`
 }
 
 // Topic names for subscribe, and the names of the events.

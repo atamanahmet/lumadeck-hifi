@@ -44,6 +44,7 @@ type Audio interface {
 	Pause(ctx context.Context) error
 	Resume(ctx context.Context) error
 	Stop(ctx context.Context) error
+	Seek(ctx context.Context, pos time.Duration) error
 	SetVolume(ctx context.Context, level int) error
 	Events() <-chan AudioEvent
 }

@@ -107,7 +107,7 @@ func (s *Server) writeLoop(ctx context.Context, c net.Conn, sub *app.Subscriptio
 func (s *Server) writeUpdate(write func([]byte) bool, u app.Update) bool {
 	lines := make([][]byte, 0, 4)
 	if u.State != nil {
-		if b, err := protocol.EventLine(protocol.TopicState, stateData(*u.State)); err == nil {
+		if b, err := protocol.EventLine(protocol.TopicState, s.stateData(*u.State)); err == nil {
 			lines = append(lines, b)
 		}
 	}

@@ -196,6 +196,18 @@ func (p *Player) Prev() (Action, error) {
 	return p.start(p.track - 1)
 }
 
+// Seek moves the current file to pos. The disc cannot seek.
+func (p *Player) Seek(pos time.Duration) (Action, error) {
+	if p.status == StatusLoading {
+		return Action{}, ErrBusy
+	}
+	if p.queue == nil {
+		return Action{}, ErrNotSeekable
+	}
+	p.position = pos
+	return Action{Kind: ActionSeek, Position: pos}, nil
+}
+
 // SetVolume sets the volume level from 0 to MaxVolume.
 func (p *Player) SetVolume(level int) (Action, error) {
 	if level < 0 || level > MaxVolume {

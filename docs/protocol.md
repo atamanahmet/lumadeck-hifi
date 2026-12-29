@@ -60,7 +60,8 @@ State, sent whole every time (so a client that missed events or just reconnected
       "disc_id": "…",
       "error": null,
       "source": "cd",
-      "path": null
+      "path": null,
+      "song": null
     }
 
 | Field | Values |
@@ -70,6 +71,7 @@ State, sent whole every time (so a client that missed events or just reconnected
 | `shuffle` | `true` or `false` |
 | `source` | `cd` or `files`. It is `cd` whenever `status` is `stopped` |
 | `path` | the file that is loading, playing or paused, or `null` |
+| `song` | with `path`: `{title, artist, album, length_ms}` of that file, `artist`, `album` and `length_ms` may be `null`. Else `null` |
 | `track` | current CD track number, or `null`. Always `null` with `source` `files` |
 | `position_ms` | position when the snapshot was made |
 | `drive` | `ready`, `no_disc`, `reading` (TOC is being read), `lost`, `not_answering` |
@@ -133,6 +135,7 @@ Playlist: there is one, kept as `Saved.m3u` in the music folder, one path per li
 | `player.play` | `{track?}` | state | `no_disc`, `no_such_track`, `drive_lost`, `drive_not_answering`, `player_unavailable`, `busy` |
 | `player.pause` | | state | |
 | `player.stop` | | state | |
+| `player.seek` | `{position_ms}` | state | `invalid_args`, `not_seekable`, `busy` |
 | `player.volume` | `{level}` 0 to 100 | state | `invalid_args`, `player_unavailable` |
 | `player.shuffle` | `{enabled}` | state | `invalid_args` |
 | `player.next` | | state | `no_disc`, `no_such_track`, `busy` |
@@ -157,6 +160,7 @@ Meaning:
 - Commands that do nothing because they are already true (`pause` while paused, `stop` while stopped) succeed.
 - `busy`: while `status` is `loading`, only track changes are refused (`player.play` with a track, `player.next`, `player.prev`). Do not queue them. `library.play` is refused too. `player.pause`, `player.stop`, `player.volume`, `player.shuffle` and `drive.eject` are accepted. Not tested on the drive.
 - `player.pause` while `loading`: the service remembers it, and when loading ends the status becomes `paused`, not `playing`. Not tested with `mpv`.
+- `player.seek`: files only, moves to `position_ms` of the current song, playing or paused. A position past the end ends the song. Clients send it when the user lets go of the bar, not while dragging. A `position` event follows.
 - `player.volume`: sets the level and succeeds when the level is already set. It is the `mpv` software volume, 0 to 100, no boost. The last level is remembered after a restart and used as the default (user). Where it is stored is not decided.
 - `player.shuffle`: with shuffle on, `player.next` picks a random track that was not played yet, and `player.prev` goes back through the tracks already played. When every track was played, `player.next` returns `no_such_track`. Turning shuffle off keeps the current track and continues in order from it. Proposed, not decided.
 - `drive.eject`: stops CD playback first. File playback goes on. Afterwards `drive` becomes `no_disc`. A disc change or a drive error does not stop file playback either.
@@ -203,6 +207,7 @@ Meaning:
 | `no_cover` | no cover for this disc |
 | `no_such_file` | the path is not a song of the library, or the file cannot be played |
 | `playlist_full` | the playlist limit is reached |
+| `not_seekable` | no file is playing or paused, the CD cannot seek |
 | `internal` | a bug. The message helps the log, not the client |
 
 There is no automatic retry and no USB reset anywhere in the service. After `drive_lost` the client decides when to try `player.play` again.
@@ -219,10 +224,10 @@ There is no automatic retry and no USB reset anywhere in the service. After `dri
 
     -> {"v":1,"id":"1","cmd":"subscribe"}
     <- {"v":1,"id":"1","ok":true,"result":{}}
-    <- {"v":1,"event":"state","data":{"status":"stopped","track":null,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null}}
+    <- {"v":1,"event":"state","data":{"status":"stopped","track":null,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null,"song":null}}
     -> {"v":1,"id":"2","cmd":"player.play","args":{"track":3}}
-    <- {"v":1,"id":"2","ok":true,"result":{"status":"loading","track":3,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null}}
-    <- {"v":1,"event":"state","data":{"status":"playing","track":3,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null}}
+    <- {"v":1,"id":"2","ok":true,"result":{"status":"loading","track":3,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null,"song":null}}
+    <- {"v":1,"event":"state","data":{"status":"playing","track":3,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null,"song":null}}
     <- {"v":1,"event":"position","data":{"track":3,"position_ms":1000,"path":null}}
     -> {"v":1,"id":"3","cmd":"player.next"}
     <- {"v":1,"id":"3","ok":false,"error":{"code":"busy","message":"track change in progress"}}

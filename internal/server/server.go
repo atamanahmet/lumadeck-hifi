@@ -28,6 +28,7 @@ type Backend interface {
 	Next() (domain.State, error)
 	Prev() (domain.State, error)
 	SetVolume(level int) (domain.State, error)
+	Seek(pos time.Duration) (domain.State, error)
 	SetShuffle(on bool) (domain.State, error)
 	Eject() (domain.State, error)
 	SelectRelease(id string) (domain.Disc, error)
@@ -41,6 +42,7 @@ type Backend interface {
 type Library interface {
 	Songs() ([]domain.Song, int64)
 	Has(paths []string) bool
+	Song(path string) (domain.Song, bool)
 	Delete(paths []string) error
 }
 
