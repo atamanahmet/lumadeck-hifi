@@ -34,6 +34,7 @@ type Service struct {
 	player    *domain.Player
 	subs      map[*Subscription]struct{}
 	meta      discMeta
+	library   *int64
 
 	metaSrc   MetaSource
 	metaCache MetaCache
@@ -125,11 +126,22 @@ func (s *Service) Unsubscribe(sub *Subscription) {
 	s.mu.Unlock()
 }
 
-// SetTopics sets what a subscriber receives and queues the current state and disc.
+// SetTopics sets what a subscriber receives and queues the current state, disc
+// and library revision.
 func (s *Service) SetTopics(sub *Subscription, t Topics) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sub.setTopics(t, s.player.State(), s.discLocked())
+	sub.setTopics(t, s.player.State(), s.discLocked(), s.library)
+}
+
+// PublishLibrary tells subscribers the revision of the song list.
+func (s *Service) PublishLibrary(revision int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.library = &revision
+	for sub := range s.subs {
+		sub.putLibrary(revision)
+	}
 }
 
 // Play starts or resumes playback. Track 0 means resume, or start at track 1.

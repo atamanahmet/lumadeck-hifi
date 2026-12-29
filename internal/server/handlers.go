@@ -73,6 +73,8 @@ func (s *Server) execute(req protocol.Request, sub *app.Subscription) (any, func
 		return protocol.CoverData{Mime: http.DetectContentType(img), Data: img}, nil, nil
 	case "disc.select":
 		return s.selectRelease(req)
+	case "library.songs":
+		return s.songs(req)
 	}
 	return nil, nil, &protocol.Error{Code: protocol.CodeUnknownCommand, Message: fmt.Sprintf("unknown command %q", req.Cmd)}
 }
@@ -93,6 +95,8 @@ func (s *Server) subscribe(req protocol.Request, sub *app.Subscription) (any, fu
 				topics |= app.TopicPosition
 			case protocol.TopicDisc:
 				topics |= app.TopicDisc
+			case protocol.TopicLibrary:
+				topics |= app.TopicLibrary
 			default:
 				return nil, nil, &protocol.Error{Code: protocol.CodeInvalidArgs, Message: fmt.Sprintf("unknown topic %q", name)}
 			}

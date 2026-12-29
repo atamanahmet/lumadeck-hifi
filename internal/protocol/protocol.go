@@ -143,6 +143,7 @@ const (
 	TopicState    = "state"
 	TopicPosition = "position"
 	TopicDisc     = "disc"
+	TopicLibrary  = "library"
 )
 
 // Metadata states of a disc.
@@ -185,6 +186,45 @@ type DiscData struct {
 	Metadata   string          `json:"metadata"`
 	Candidates []CandidateData `json:"candidates"`
 	HasCover   bool            `json:"has_cover"`
+}
+
+// SongsArgs are the args of library.songs.
+type SongsArgs struct {
+	Offset int `json:"offset"`
+}
+
+// SongData is one song on the wire.
+type SongData struct {
+	Path     string   `json:"path"`
+	Title    string   `json:"title"`
+	Artist   *string  `json:"artist"`
+	Album    *string  `json:"album"`
+	Genres   []string `json:"genres"`
+	Year     *int     `json:"year"`
+	Number   *int     `json:"number"`
+	LengthMS *int64   `json:"length_ms"`
+	Plays    int      `json:"plays"`
+	Added    int64    `json:"added"`
+}
+
+// SongsData is the result of library.songs. Each song is an encoded SongData.
+type SongsData struct {
+	Songs    []json.RawMessage `json:"songs"`
+	Total    int               `json:"total"`
+	Revision int64             `json:"revision"`
+}
+
+// LibraryData is the data of a library event.
+type LibraryData struct {
+	Revision         int64       `json:"revision"`
+	PlaylistRevision int64       `json:"playlist_revision"`
+	Played           *PlayedData `json:"played"`
+}
+
+// PlayedData is the song counted last.
+type PlayedData struct {
+	Path  string `json:"path"`
+	Plays int    `json:"plays"`
 }
 
 // HelloData is the result of hello.

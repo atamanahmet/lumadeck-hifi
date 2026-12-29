@@ -35,8 +35,14 @@ type Backend interface {
 	Unsubscribe(sub *app.Subscription)
 }
 
+// Library is the song list. Without one the list is empty.
+type Library interface {
+	Songs() ([]domain.Song, int64)
+}
+
 // Options sets the server limits.
 type Options struct {
+	Library        Library
 	Name           string
 	Version        string
 	MaxConnections int

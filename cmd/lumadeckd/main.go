@@ -12,11 +12,14 @@ import (
 	"path/filepath"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/drive"
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/filestate"
+	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/inotify"
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/metadata"
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/mpv"
+	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/musicfolder"
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/udev"
 	"github.com/atamanahmet/lumadeck-hifi/internal/app"
 	"github.com/atamanahmet/lumadeck-hifi/internal/config"
@@ -79,6 +82,24 @@ func run() error {
 	}
 	svc := app.New(audio, drv, store, app.Config{}, nil, log, opts...)
 
+	musicChanged := make(chan struct{}, 1)
+	watcher, err := inotify.New()
+	if err != nil {
+		log.Warn("music folder is not watched, it is scanned at start only", "error", err)
+	}
+	var watch func(string)
+	if watcher != nil {
+		watch = func(dir string) {
+			if err := watcher.Add(dir); err != nil {
+				log.Warn("folder not watched", "error", err)
+			}
+		}
+	}
+	library := app.NewLibrary(musicfolder.New(cfg.MusicDir, watch, log), app.LibraryConfig{
+		Changes: musicChanged,
+		Publish: svc.PublishLibrary,
+	}, time.Now().UnixMilli(), log)
+
 	ln, err := server.Listen(cfg.SocketPath)
 	if err != nil {
 		return err
@@ -87,6 +108,7 @@ func run() error {
 		Name:           "lumadeckd",
 		Version:        version,
 		MaxConnections: cfg.MaxConnections,
+		Library:        library,
 	}, log)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -105,6 +127,22 @@ func run() error {
 			log.Warn("disc changes are not watched, the disc is read at the next play", "error", err)
 		}
 	}()
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		library.Run(ctx)
+	}()
+
+	if watcher != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := watcher.Run(ctx, musicChanged); err != nil {
+				log.Warn("music folder is no longer watched", "error", err)
+			}
+		}()
+	}
 
 	log.Info("listening", "socket", cfg.SocketPath, "version", version)
 	err = srv.Serve(ctx, ln)

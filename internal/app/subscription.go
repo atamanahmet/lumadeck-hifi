@@ -14,8 +14,9 @@ const (
 	TopicState Topics = 1 << iota
 	TopicPosition
 	TopicDisc
+	TopicLibrary
 
-	AllTopics = TopicState | TopicPosition | TopicDisc
+	AllTopics = TopicState | TopicPosition | TopicDisc | TopicLibrary
 )
 
 // Position is a position event.
@@ -31,6 +32,7 @@ type Update struct {
 	Position    *Position
 	DiscChanged bool
 	Disc        *domain.Disc
+	Library     *int64
 }
 
 // Subscription collects updates for one client.
@@ -94,7 +96,16 @@ func (s *Subscription) putDisc(d *domain.Disc) {
 	s.mu.Unlock()
 }
 
-func (s *Subscription) setTopics(t Topics, st domain.State, d *domain.Disc) {
+func (s *Subscription) putLibrary(revision int64) {
+	s.mu.Lock()
+	if s.topics&TopicLibrary != 0 {
+		s.pending.Library = &revision
+		s.signal()
+	}
+	s.mu.Unlock()
+}
+
+func (s *Subscription) setTopics(t Topics, st domain.State, d *domain.Disc, library *int64) {
 	s.mu.Lock()
 	s.topics = t
 	s.pending = Update{}
@@ -105,7 +116,10 @@ func (s *Subscription) setTopics(t Topics, st domain.State, d *domain.Disc) {
 		s.pending.DiscChanged = true
 		s.pending.Disc = d
 	}
-	if s.pending.State != nil || s.pending.DiscChanged {
+	if t&TopicLibrary != 0 {
+		s.pending.Library = library
+	}
+	if s.pending.State != nil || s.pending.DiscChanged || s.pending.Library != nil {
 		s.signal()
 	}
 	s.mu.Unlock()
