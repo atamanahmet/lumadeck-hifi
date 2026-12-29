@@ -34,6 +34,7 @@ type Library struct {
 	mu       sync.Mutex
 	songs    []domain.Song
 	revision int64
+	byPath   map[string]domain.Song
 	rescan   chan struct{}
 }
 
@@ -55,15 +56,21 @@ func (l *Library) Songs() ([]domain.Song, int64) {
 
 // Has tells whether every path is a song.
 func (l *Library) Has(paths []string) bool {
-	songs, _ := l.Songs()
-	missing := make(map[string]bool, len(paths))
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	for _, p := range paths {
-		missing[p] = true
+		if _, ok := l.byPath[p]; !ok {
+			return false
+		}
 	}
-	for _, s := range songs {
-		delete(missing, s.Path)
-	}
-	return len(missing) == 0
+	return true
+}
+
+// Length returns the length of a song, or 0 when it is not known.
+func (l *Library) Length(path string) time.Duration {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.byPath[path].Length
 }
 
 // Delete removes songs and folders, then scans without waiting.
@@ -110,6 +117,10 @@ func (l *Library) scan(ctx context.Context) {
 		return
 	}
 	l.songs = songs
+	l.byPath = make(map[string]domain.Song, len(songs))
+	for _, s := range songs {
+		l.byPath[s.Path] = s
+	}
 	l.revision++
 	l.mu.Unlock()
 	l.publish()

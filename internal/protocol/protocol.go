@@ -23,6 +23,7 @@ const (
 	CodePlayerUnavailable  = "player_unavailable"
 	CodeNoCover            = "no_cover"
 	CodeNoSuchFile         = "no_such_file"
+	CodePlaylistFull       = "playlist_full"
 	CodeInternal           = "internal"
 )
 
@@ -255,8 +256,13 @@ const (
 	SourceFiles = "files"
 )
 
-// PathsArgs are the args of library.delete.
+// PathsArgs are the args of library.delete, playlist.add and playlist.remove.
 type PathsArgs struct {
+	Paths []string `json:"paths"`
+}
+
+// PlaylistData is the result of the playlist commands.
+type PlaylistData struct {
 	Paths []string `json:"paths"`
 }
 

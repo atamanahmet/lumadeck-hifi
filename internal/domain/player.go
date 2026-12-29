@@ -3,7 +3,6 @@ package domain
 import (
 	"math/rand/v2"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -28,6 +27,8 @@ type Player struct {
 	// queue holds the files to play. It is nil when the source is the disc.
 	// With a queue, track is the 1 based position in it.
 	queue []string
+	// counted is set once the current file was counted as played.
+	counted bool
 }
 
 // NewPlayer returns a stopped player with no disc. A nil pick uses a random source.
@@ -130,9 +131,7 @@ func (p *Player) Forget(removed []string) Action {
 	if p.queue == nil {
 		return Action{}
 	}
-	gone := func(path string) bool {
-		return slices.ContainsFunc(removed, func(r string) bool { return path == r || strings.HasPrefix(path, r+"/") })
-	}
+	gone := func(path string) bool { return Covers(removed, path) }
 	if gone(p.queue[p.track-1]) {
 		return p.halt()
 	}
@@ -266,6 +265,16 @@ func (p *Player) Apply(e Event) Action {
 	return Action{}
 }
 
+// MarkCounted marks the current file as counted. It returns false when that was
+// done already or no file is loaded.
+func (p *Player) MarkCounted() bool {
+	if p.queue == nil || p.counted || p.status == StatusLoading {
+		return false
+	}
+	p.counted = true
+	return true
+}
+
 // ended starts the next file of the queue, or stops.
 func (p *Player) ended() Action {
 	if p.queue == nil {
@@ -323,6 +332,7 @@ func (p *Player) begin(track int) (Action, error) {
 	p.position = 0
 	p.err = nil
 	p.pausePending = false
+	p.counted = false
 	if p.queue != nil {
 		return Action{Kind: ActionPlayFile, Path: p.queue[track-1]}, nil
 	}

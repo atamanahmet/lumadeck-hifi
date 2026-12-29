@@ -17,6 +17,7 @@ import (
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/drive"
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/filestate"
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/inotify"
+	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/m3u"
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/metadata"
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/mpv"
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/musicfolder"
@@ -33,6 +34,12 @@ const (
 	maxCoverBytes   = 150 << 10
 	maxCacheEntries = 50
 )
+
+// songCounter joins the song lengths and the play counts for the service.
+type songCounter struct {
+	*app.Library
+	*app.Plays
+}
 
 func main() {
 	if err := run(); err != nil {
@@ -101,6 +108,10 @@ func run() error {
 		Publish: svc.PublishLibrary,
 	}, time.Now().UnixMilli(), log)
 
+	plays := app.NewPlays(filestate.NewPlays(filepath.Join(filepath.Dir(cfg.StatePath), "plays.json")), svc.PublishPlayed, log)
+	svc.CountPlays(songCounter{Library: library, Plays: plays})
+	playlist := app.NewPlaylist(m3u.New(filepath.Join(cfg.MusicDir, "Saved.m3u")), time.Now().UnixMilli(), svc.PublishPlaylist, log)
+
 	ln, err := server.Listen(cfg.SocketPath)
 	if err != nil {
 		return err
@@ -110,6 +121,8 @@ func run() error {
 		Version:        version,
 		MaxConnections: cfg.MaxConnections,
 		Library:        library,
+		Playlist:       playlist,
+		Plays:          plays,
 	}, log)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

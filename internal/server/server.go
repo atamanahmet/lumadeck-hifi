@@ -44,9 +44,25 @@ type Library interface {
 	Delete(paths []string) error
 }
 
+// Playlist is the list of preferred songs.
+type Playlist interface {
+	Paths() ([]string, error)
+	Add(paths []string) ([]string, error)
+	Remove(paths []string) ([]string, error)
+	Forget(removed []string)
+}
+
+// Plays knows how often songs were played.
+type Plays interface {
+	Of(path string) int
+	Forget(removed []string)
+}
+
 // Options sets the server limits.
 type Options struct {
 	Library        Library
+	Playlist       Playlist
+	Plays          Plays
 	Name           string
 	Version        string
 	MaxConnections int

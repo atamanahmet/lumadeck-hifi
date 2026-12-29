@@ -26,6 +26,19 @@ type Position struct {
 	Position time.Duration
 }
 
+// LibraryInfo is a library event. Played is the song counted last, or nil.
+type LibraryInfo struct {
+	Revision         int64
+	PlaylistRevision int64
+	Played           *Played
+}
+
+// Played is a song and how often it was played.
+type Played struct {
+	Path  string
+	Plays int
+}
+
 // Update holds what a subscriber has not received yet. Only the newest value of
 // each kind is kept, so a slow subscriber costs a fixed amount of memory.
 type Update struct {
@@ -33,7 +46,7 @@ type Update struct {
 	Position    *Position
 	DiscChanged bool
 	Disc        *domain.Disc
-	Library     *int64
+	Library     *LibraryInfo
 }
 
 // Subscription collects updates for one client.
@@ -97,16 +110,16 @@ func (s *Subscription) putDisc(d *domain.Disc) {
 	s.mu.Unlock()
 }
 
-func (s *Subscription) putLibrary(revision int64) {
+func (s *Subscription) putLibrary(info LibraryInfo) {
 	s.mu.Lock()
 	if s.topics&TopicLibrary != 0 {
-		s.pending.Library = &revision
+		s.pending.Library = &info
 		s.signal()
 	}
 	s.mu.Unlock()
 }
 
-func (s *Subscription) setTopics(t Topics, st domain.State, d *domain.Disc, library *int64) {
+func (s *Subscription) setTopics(t Topics, st domain.State, d *domain.Disc, library LibraryInfo) {
 	s.mu.Lock()
 	s.topics = t
 	s.pending = Update{}
@@ -118,7 +131,7 @@ func (s *Subscription) setTopics(t Topics, st domain.State, d *domain.Disc, libr
 		s.pending.Disc = d
 	}
 	if t&TopicLibrary != 0 {
-		s.pending.Library = library
+		s.pending.Library = &library
 	}
 	if s.pending.State != nil || s.pending.DiscChanged || s.pending.Library != nil {
 		s.signal()

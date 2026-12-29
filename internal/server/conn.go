@@ -117,7 +117,7 @@ func (s *Server) writeUpdate(write func([]byte) bool, u app.Update) bool {
 		}
 	}
 	if u.Library != nil {
-		if b, err := protocol.EventLine(protocol.TopicLibrary, protocol.LibraryData{Revision: *u.Library}); err == nil {
+		if b, err := protocol.EventLine(protocol.TopicLibrary, libraryData(*u.Library)); err == nil {
 			lines = append(lines, b)
 		}
 	}

@@ -101,6 +101,7 @@ var (
 	ErrNoCover           = errors.New("no cover for this disc")
 	ErrNoRelease         = errors.New("no such release to choose")
 	ErrNoSuchFile        = errors.New("no such file")
+	ErrPlaylistFull      = errors.New("the playlist is full")
 )
 
 // ActionKind says what the caller must do after a command or an event.

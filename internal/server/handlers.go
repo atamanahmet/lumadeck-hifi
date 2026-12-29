@@ -79,6 +79,8 @@ func (s *Server) execute(req protocol.Request, sub *app.Subscription) (any, func
 		return s.playFiles(req)
 	case "library.delete":
 		return s.deleteFiles(req)
+	case "playlist.get", "playlist.add", "playlist.remove":
+		return s.playlist(req)
 	}
 	return nil, nil, &protocol.Error{Code: protocol.CodeUnknownCommand, Message: fmt.Sprintf("unknown command %q", req.Cmd)}
 }
@@ -197,6 +199,8 @@ func codeOf(err error) string {
 		return protocol.CodeNoCover
 	case errors.Is(err, domain.ErrNoSuchFile):
 		return protocol.CodeNoSuchFile
+	case errors.Is(err, domain.ErrPlaylistFull):
+		return protocol.CodePlaylistFull
 	}
 	return protocol.CodeInternal
 }

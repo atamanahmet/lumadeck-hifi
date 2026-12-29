@@ -34,7 +34,8 @@ type Service struct {
 	player    *domain.Player
 	subs      map[*Subscription]struct{}
 	meta      discMeta
-	library   *int64
+	library   LibraryInfo
+	counter   PlayCounter
 
 	metaSrc   MetaSource
 	metaCache MetaCache
@@ -136,11 +137,43 @@ func (s *Service) SetTopics(sub *Subscription, t Topics) {
 
 // PublishLibrary tells subscribers the revision of the song list.
 func (s *Service) PublishLibrary(revision int64) {
+	s.publishLibrary(func(i *LibraryInfo) { i.Revision = revision })
+}
+
+// PublishPlaylist tells subscribers the revision of the playlist.
+func (s *Service) PublishPlaylist(revision int64) {
+	s.publishLibrary(func(i *LibraryInfo) { i.PlaylistRevision = revision })
+}
+
+// PublishPlayed tells subscribers the new play count of a song.
+func (s *Service) PublishPlayed(path string, plays int) {
+	s.publishLibrary(func(i *LibraryInfo) { i.Played = &Played{Path: path, Plays: plays} })
+}
+
+func (s *Service) publishLibrary(change func(*LibraryInfo)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.library = &revision
+	change(&s.library)
 	for sub := range s.subs {
-		sub.putLibrary(revision)
+		sub.putLibrary(s.library)
+	}
+}
+
+// CountPlays sets where played files are counted. Call it before Run.
+func (s *Service) CountPlays(counter PlayCounter) {
+	s.counter = counter
+}
+
+// countIfHeard counts the current file once, when enough of it was heard.
+func (s *Service) countIfHeard(path string, heard time.Duration, ended bool) {
+	if s.counter == nil || !ended && !domain.CountsAsPlay(heard, s.counter.Length(path)) {
+		return
+	}
+	s.mu.Lock()
+	first := s.player.State().Path == path && s.player.MarkCounted()
+	s.mu.Unlock()
+	if first {
+		s.counter.Count(path)
 	}
 }
 
@@ -382,10 +415,14 @@ func (s *Service) onAudio(e AudioEvent) {
 		s.handle(domain.TrackChanged{Track: e.Track}, false)
 	case AudioPosition:
 		s.onPosition(e.Position)
+		if st.Path != "" && st.Status == domain.StatusPlaying {
+			s.countIfHeard(st.Path, e.Position, false)
+		}
 	case AudioEnded:
 		switch {
 		case st.Path != e.Path:
 		case st.Path != "":
+			s.countIfHeard(st.Path, 0, true)
 			s.handle(domain.PlaybackEnded{}, false)
 		default:
 			s.onEnded(st)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/atamanahmet/lumadeck-hifi/internal/app"
 	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
 	"github.com/atamanahmet/lumadeck-hifi/internal/protocol"
 )
@@ -28,7 +29,11 @@ func (s *Server) songs(req protocol.Request) (any, func(), *protocol.Error) {
 	out.Total = len(all)
 	size := 0
 	for _, song := range all[min(args.Offset, len(all)):] {
-		b, err := json.Marshal(songData(song))
+		data := songData(song)
+		if s.opt.Plays != nil {
+			data.Plays = s.opt.Plays.Of(song.Path)
+		}
+		b, err := json.Marshal(data)
 		if err != nil {
 			return nil, nil, fail(err)
 		}
@@ -95,7 +100,56 @@ func (s *Server) deleteFiles(req protocol.Request) (any, func(), *protocol.Error
 		return nil, nil, fail(err)
 	}
 	s.be.Forget(args.Paths)
+	if s.opt.Playlist != nil {
+		s.opt.Playlist.Forget(args.Paths)
+	}
+	if s.opt.Plays != nil {
+		s.opt.Plays.Forget(args.Paths)
+	}
 	return struct{}{}, nil, nil
+}
+
+// playlist handles playlist.get, playlist.add and playlist.remove.
+func (s *Server) playlist(req protocol.Request) (any, func(), *protocol.Error) {
+	if s.opt.Playlist == nil {
+		return nil, nil, &protocol.Error{Code: protocol.CodeUnknownCommand, Message: "there is no playlist"}
+	}
+	var paths []string
+	var err error
+	if req.Cmd == "playlist.get" {
+		paths, err = s.opt.Playlist.Paths()
+	} else {
+		var args protocol.PathsArgs
+		if perr := protocol.DecodeArgs(req.Args, &args); perr != nil {
+			return nil, nil, perr
+		}
+		if perr := checkPaths(args.Paths); perr != nil {
+			return nil, nil, perr
+		}
+		switch {
+		case req.Cmd == "playlist.remove":
+			paths, err = s.opt.Playlist.Remove(args.Paths)
+		case s.opt.Library == nil || !s.opt.Library.Has(args.Paths):
+			err = domain.ErrNoSuchFile
+		default:
+			paths, err = s.opt.Playlist.Add(args.Paths)
+		}
+	}
+	if err != nil {
+		if codeOf(err) == protocol.CodeInternal {
+			s.log.Warn("playlist failed", "error", err)
+		}
+		return nil, nil, fail(err)
+	}
+	return protocol.PlaylistData{Paths: append([]string{}, paths...)}, nil, nil
+}
+
+func libraryData(i app.LibraryInfo) protocol.LibraryData {
+	d := protocol.LibraryData{Revision: i.Revision, PlaylistRevision: i.PlaylistRevision}
+	if i.Played != nil {
+		d.Played = &protocol.PlayedData{Path: i.Played.Path, Plays: i.Played.Plays}
+	}
+	return d
 }
 
 func checkPaths(paths []string) *protocol.Error {

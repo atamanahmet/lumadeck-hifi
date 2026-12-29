@@ -61,6 +61,12 @@ type VolumeStore interface {
 	Save(level int) error
 }
 
+// PlayCounter knows song lengths and counts plays.
+type PlayCounter interface {
+	Length(path string) time.Duration
+	Count(path string)
+}
+
 // MetaSource finds the names and the cover of a disc on the network.
 // Lookup returns no releases when nothing matches. Cover returns
 // domain.ErrNoCover when the release has no usable cover.

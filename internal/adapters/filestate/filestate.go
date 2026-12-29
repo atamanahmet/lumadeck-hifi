@@ -1,12 +1,12 @@
-// Package filestate keeps the service's own state, the last volume, in a JSON file.
+// Package filestate keeps the service's own state, the last volume and the play
+// counts, in JSON files.
 package filestate
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
-	"path/filepath"
 
+	"github.com/atamanahmet/lumadeck-hifi/internal/atomicfile"
 	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
 )
 
@@ -42,33 +42,9 @@ func (s *Store) Load() int {
 
 // Save writes the volume. The write is atomic: a crash leaves the old file or the new one.
 func (s *Store) Save(level int) error {
-	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
-		return err
-	}
 	b, err := json.Marshal(fileData{Volume: level})
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".state-*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(b)
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil {
-		os.Remove(tmp.Name())
-		return fmt.Errorf("write state: %w", errFirst(werr, cerr))
-	}
-	if err := os.Rename(tmp.Name(), s.path); err != nil {
-		os.Remove(tmp.Name())
-		return err
-	}
-	return nil
-}
-
-func errFirst(a, b error) error {
-	if a != nil {
-		return a
-	}
-	return b
+	return atomicfile.Write(s.path, b)
 }
