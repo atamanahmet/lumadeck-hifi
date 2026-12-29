@@ -127,11 +127,11 @@ func (f *Folder) entry(full, rel string, d fs.DirEntry) (entry, bool) {
 		f.log.Warn("music not listed", "path", full, "error", err)
 		return entry{}, false
 	}
-	e.song, e.valid = song(rel, fi.ModTime(), info), true
+	e.song, e.valid = song(rel, birthTime(full, fi.ModTime()), info), true
 	return e, true
 }
 
-func song(rel string, changed time.Time, info flac.Info) domain.Song {
+func song(rel string, added time.Time, info flac.Info) domain.Song {
 	title := info.Title
 	if title == "" {
 		name := filepath.Base(rel)
@@ -150,7 +150,7 @@ func song(rel string, changed time.Time, info flac.Info) domain.Song {
 		Year:   year,
 		Number: leadingNumber(info.TrackNumber),
 		Length: info.Length,
-		Added:  changed,
+		Added:  added,
 	}
 }
 

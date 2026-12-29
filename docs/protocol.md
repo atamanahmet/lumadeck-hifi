@@ -112,7 +112,7 @@ Song:
 | `number` | leading digits of the `TRACKNUMBER` tag, else `null` |
 | `length_ms` | from the FLAC header, `null` when the file does not say |
 | `plays` | times played, see Play counts |
-| `added` | the file time (last change), in milliseconds since 1970 |
+| `added` | when the file was created on the player, or its last change when the system cannot tell, in milliseconds since 1970 |
 
 Music folder:
 - Only files ending in `.flac` (any letter case) are songs, at any depth. Files and folders whose name starts with `.` are skipped, so are files with a broken FLAC header and names that are not UTF-8. A tag longer than 1 KiB is ignored.
@@ -122,7 +122,7 @@ Music folder:
 
 Play counts: a song counts once per start, when half of it or 4 minutes were heard, whichever comes first. Paused time does not count. Counts survive restarts and rescans. They belong to the path, so a renamed or moved file starts at 0.
 
-Playlist: there is one, kept as `Saved.m3u` in the music folder, one path per line. It holds at most 500 paths, and less when the paths are very long (200 KiB as JSON), so it always fits one line and one `library.play`. A path stays in the list when its file is gone. Clients hide paths that are not in the library.
+Playlist: there is one, kept as `Saved.m3u` in the music folder, one path per line. It holds at most 500 paths, and less when the paths are very long (200 KiB as JSON), so it always fits one line and one `library.play`. A path stays in the list when its file is gone, unless `library.delete` removed it. Clients hide paths that are not in the library. `#EXT` lines of a file edited by hand are dropped at the next change, and a hand edit sends no event.
 
 ## 5. Commands
 | Command | Args | Result | Errors |
@@ -165,7 +165,7 @@ Meaning:
 - Metadata never blocks playback. A `disc` event is sent when the lookup ends and again when the cover is loaded. The service does not retry a failed lookup until the disc changes.
 - `library.songs`: songs in a fixed order (folder by folder, clients sort as they like), starting at `offset` (0 when left out), as many as fit well under the line limit. `total` is the number of songs. An `offset` at or past `total` gives an empty list. The client asks again until it has `total`, and starts over when `revision` differs. Compare `revision` only for equality.
 - `library.play`: plays `paths` in the order given (1 to 500, repeats allowed), starting at `paths[index]` (0 based, 0 when left out), and stops after the last one. If any path is not a song, `no_such_file` is returned and nothing changes. `player.pause`, `player.stop`, `player.next`, `player.prev`, `player.volume` and `player.shuffle` work on these songs as on a disc. If a file cannot be played when its turn comes, playback stops and `state.error` says why. No gapless playback.
-- `library.delete`: removes 1 to 500 paths from the SD card. A path is a song, or a folder, which goes with everything in it, also files that are not songs. The music folder itself, hidden names and symbolic links are refused. If any path is refused, `no_such_file` is returned and nothing is removed. There is no undo. Playback stops when the current file is deleted, other deleted files leave the queue. A `library` event follows.
+- `library.delete`: removes 1 to 500 paths from the SD card. A path is a song, or a folder, which goes with everything in it, also files that are not songs. The music folder itself, hidden names and symbolic links are refused. If any path is refused, `no_such_file` is returned and nothing is removed. There is no undo. Playback stops when the current file is deleted, other deleted files leave the queue. Deleted songs also leave the playlist and lose their play counts. A `library` event follows.
 - Roles: the player has none, its socket trusts whoever can open it. A gateway must allow `library.delete`, `playlist.remove` and `anim.remove` only to admins, adding is for users. Clients ask the user to confirm before they send a delete.
 - `playlist.add`: puts paths at the end and skips those already there. It adds all or none.
 - `playlist.remove`: paths that are not in the list are ignored.

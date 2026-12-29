@@ -88,7 +88,7 @@ func TestScanSeesNewChangedAndRemovedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	songs, err := f.Scan(context.Background())
-	if err != nil || len(songs) != 1 || !songs[0].Added.Equal(later.Truncate(time.Microsecond)) && songs[0].Added.Unix() != later.Unix() {
-		t.Errorf("Scan = %+v, %v, want a.flac with the new time", songs, err)
+	if err != nil || len(songs) != 1 || songs[0].Added.Unix() != birthTime(a, later).Unix() {
+		t.Errorf("Scan = %+v, %v, want only a.flac, read again", songs, err)
 	}
 }
