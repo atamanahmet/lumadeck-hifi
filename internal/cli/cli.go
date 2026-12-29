@@ -43,19 +43,26 @@ var commands = map[string]command{
 	"eject":   {proto: "drive.eject", usage: "eject", build: noParams, render: renderMessage("ejected")},
 	"disc":    {proto: "disc.get", usage: "disc", build: noParams, render: renderDisc},
 	"select":  {proto: "disc.select", usage: "select <release>", build: releaseArgs, render: renderDisc},
+
+	"play-files":      {proto: "library.play", usage: "play-files <path>...", build: playFilesArgs, render: renderState},
+	"delete":          {proto: "library.delete", usage: "delete <path>...", build: pathArgs, render: renderMessage("deleted")},
+	"playlist":        {proto: "playlist.get", usage: "playlist", build: noParams, render: renderPlaylist},
+	"playlist-add":    {proto: "playlist.add", usage: "playlist-add <path>...", build: pathArgs, render: renderPlaylist},
+	"playlist-remove": {proto: "playlist.remove", usage: "playlist-remove <path>...", build: pathArgs, render: renderPlaylist},
 }
 
-var order = []string{"status", "play", "pause", "stop", "next", "prev", "volume", "shuffle", "eject", "disc", "select", "cover", "watch"}
+var order = []string{"status", "play", "pause", "stop", "next", "prev", "volume", "shuffle", "eject", "disc", "select", "cover", "songs", "play-files", "delete", "playlist", "playlist-add", "playlist-remove", "watch"}
 
 // Run runs lumadeckctl with the given arguments and returns the exit code.
 // It exits 0 on success, 1 when the service answers with an error or cannot be
 // reached, and 2 for wrong usage.
-func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs := flag.NewFlagSet("lumadeckctl", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	socket := fs.String("socket", "", "socket path, default $LUMADECK_SOCKET or $XDG_RUNTIME_DIR/lumadeck/player.sock")
 	asJSON := fs.Bool("json", false, "print the raw JSON from the service")
 	timeout := fs.Duration("timeout", 60*time.Second, "time limit for one command")
+	yes := fs.Bool("yes", false, "delete without asking")
 	fs.Usage = func() { usage(stderr) }
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -76,6 +83,11 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 			return usageError(stderr, "watch")
 		}
 		run = func(c *client.Client) error { return watch(c, stdout, *asJSON) }
+	} else if name == "songs" {
+		if len(params) != 0 {
+			return usageError(stderr, "songs")
+		}
+		run = func(c *client.Client) error { return listSongs(c, stdout, *asJSON) }
 	} else if name == "cover" {
 		if len(params) != 1 {
 			return usageError(stderr, "cover <file>")
@@ -91,6 +103,10 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 		cmdArgs, err := cmd.build(params)
 		if err != nil {
 			return usageError(stderr, cmd.usage+": "+err.Error())
+		}
+		if name == "delete" && !*yes && !confirmDelete(params, stdin, stderr) {
+			fmt.Fprintln(stderr, "nothing deleted")
+			return exitFailure
 		}
 		run = func(c *client.Client) error { return call(c, cmd, cmdArgs, stdout, *asJSON) }
 	}
@@ -180,11 +196,15 @@ func socketPath(flagValue string, getenv func(string) string) (string, error) {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprintln(w, "usage: lumadeckctl [-socket path] [-json] [-timeout 60s] <command>")
+	fmt.Fprintln(w, "usage: lumadeckctl [-socket path] [-json] [-timeout 60s] [-yes] <command>")
 	fmt.Fprintln(w, "commands:")
 	for _, n := range order {
 		if n == "cover" {
 			fmt.Fprintln(w, "  cover <file>     save the cover image of the disc to a file")
+			continue
+		}
+		if n == "songs" {
+			fmt.Fprintln(w, "  songs            list all songs with play counts and lengths")
 			continue
 		}
 		if n == "watch" {

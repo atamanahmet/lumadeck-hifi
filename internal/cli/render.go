@@ -114,6 +114,17 @@ func renderEvent(w io.Writer, m protocol.Message) error {
 		}
 		_, err := fmt.Fprintf(w, "disc      %s, %d tracks, metadata %s\n", *d.DiscID, len(d.Tracks), d.Metadata)
 		return err
+	case protocol.TopicLibrary:
+		var l protocol.LibraryData
+		if err := json.Unmarshal(m.Data, &l); err != nil {
+			return err
+		}
+		line := fmt.Sprintf("library   revision %d playlist %d", l.Revision, l.PlaylistRevision)
+		if l.Played != nil {
+			line += fmt.Sprintf(" played %s %d", l.Played.Path, l.Played.Plays)
+		}
+		_, err := fmt.Fprintln(w, line)
+		return err
 	}
 	_, err := fmt.Fprintf(w, "%s\n", m.Event)
 	return err

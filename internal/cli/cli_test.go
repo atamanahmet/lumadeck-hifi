@@ -89,8 +89,12 @@ type result struct {
 }
 
 func run(args []string, env map[string]string) result {
+	return runTyping("", args, env)
+}
+
+func runTyping(input string, args []string, env map[string]string) result {
 	var out, errb bytes.Buffer
-	code := Run(args, &out, &errb, func(k string) string { return env[k] })
+	code := Run(args, strings.NewReader(input), &out, &errb, func(k string) string { return env[k] })
 	return result{code: code, stdout: out.String(), err: errb.String()}
 }
 

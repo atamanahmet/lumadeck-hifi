@@ -66,7 +66,7 @@ func start(t *testing.T, d drive) (socket string) {
 
 func ctl(socket string, args ...string) (code int, out, errOut string) {
 	var o, e bytes.Buffer
-	code = cli.Run(append([]string{"-socket", socket}, args...), &o, &e, func(string) string { return "" })
+	code = cli.Run(append([]string{"-socket", socket}, args...), strings.NewReader(""), &o, &e, func(string) string { return "" })
 	return code, o.String(), e.String()
 }
 
