@@ -122,7 +122,7 @@ func (s *Server) writeUpdate(write func([]byte) bool, u app.Update) bool {
 		}
 	}
 	if u.Position != nil {
-		d := protocol.PositionData{Track: u.Position.Track, PositionMS: u.Position.Position.Milliseconds()}
+		d := protocol.PositionData{Track: optional(u.Position.Track), Path: optional(u.Position.Path), PositionMS: u.Position.Position.Milliseconds()}
 		if b, err := protocol.EventLine(protocol.TopicPosition, d); err == nil {
 			lines = append(lines, b)
 		}

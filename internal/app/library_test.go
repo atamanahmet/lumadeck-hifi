@@ -11,6 +11,8 @@ import (
 
 type scriptedSource struct{ scans chan []domain.Song }
 
+func (scriptedSource) Delete([]string) error { return nil }
+
 func (s scriptedSource) Scan(ctx context.Context) ([]domain.Song, error) {
 	select {
 	case songs := <-s.scans:

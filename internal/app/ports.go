@@ -13,7 +13,7 @@ import (
 type AudioEventKind int
 
 const (
-	// AudioStarted means the requested track is playing. Track is set.
+	// AudioStarted means the requested track or file is playing. Track or Path is set.
 	AudioStarted AudioEventKind = iota + 1
 	// AudioTrackChanged means the player moved to another track by itself. Track is set.
 	AudioTrackChanged
@@ -32,12 +32,15 @@ type AudioEvent struct {
 	Kind     AudioEventKind
 	Track    int
 	Position time.Duration
+	// Path is set when the report is about a file.
+	Path string
 }
 
-// Audio plays tracks of the disc. A deadline on ctx bounds each call.
+// Audio plays tracks of the disc and music files. A deadline on ctx bounds each call.
 // A call that hits its deadline returns an error wrapping context.DeadlineExceeded.
 type Audio interface {
 	PlayTrack(ctx context.Context, track int) error
+	PlayFile(ctx context.Context, path string) error
 	Pause(ctx context.Context) error
 	Resume(ctx context.Context) error
 	Stop(ctx context.Context) error

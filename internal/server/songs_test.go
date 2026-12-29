@@ -13,6 +13,8 @@ import (
 type fixedLibrary []domain.Song
 
 func (l fixedLibrary) Songs() ([]domain.Song, int64) { return l, 7 }
+func (l fixedLibrary) Has([]string) bool             { return true }
+func (l fixedLibrary) Delete([]string) error         { return nil }
 
 func TestLibrarySongsPagesStayUnderTheLineLimit(t *testing.T) {
 	var lib fixedLibrary

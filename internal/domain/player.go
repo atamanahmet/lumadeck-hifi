@@ -3,6 +3,7 @@ package domain
 import (
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -24,6 +25,9 @@ type Player struct {
 	played       map[int]bool
 	history      []int
 	pick         Picker
+	// queue holds the files to play. It is nil when the source is the disc.
+	// With a queue, track is the 1 based position in it.
+	queue []string
 }
 
 // NewPlayer returns a stopped player with no disc. A nil pick uses a random source.
@@ -54,6 +58,9 @@ func (p *Player) State() State {
 	if p.disc != nil {
 		s.DiscID = p.disc.ID
 	}
+	if p.queue != nil {
+		s.Track, s.Path = 0, p.queue[p.track-1]
+	}
 	return s
 }
 
@@ -68,9 +75,13 @@ func (p *Player) Disc() (Disc, bool) {
 }
 
 // Play resumes when track is 0 and the player is paused, starts track 1 when it
-// is stopped, and starts the given track otherwise.
+// is stopped, and starts the given disc track otherwise.
 func (p *Player) Play(track int) (Action, error) {
-	if err := p.ready(); err != nil {
+	check := p.ready
+	if track != 0 {
+		check = p.driveReady
+	}
+	if err := check(); err != nil {
 		return Action{}, err
 	}
 	if p.status == StatusLoading {
@@ -90,7 +101,55 @@ func (p *Player) Play(track int) (Action, error) {
 		}
 		track = 1
 	}
+	if p.queue != nil {
+		if track < 1 || track > len(p.disc.Tracks) {
+			return Action{}, ErrNoSuchTrack
+		}
+		p.queue = nil
+		p.resetShuffle()
+	}
 	return p.start(track)
+}
+
+// PlayFiles plays the files in the given order, starting at index.
+func (p *Player) PlayFiles(paths []string, index int) (Action, error) {
+	if p.status == StatusLoading {
+		return Action{}, ErrBusy
+	}
+	if index < 0 || index >= len(paths) {
+		return Action{}, ErrNoSuchTrack
+	}
+	p.queue = slices.Clone(paths)
+	p.resetShuffle()
+	return p.start(index + 1)
+}
+
+// Forget takes deleted files and folders out of the queue. Playback stops when
+// the current file is one of them.
+func (p *Player) Forget(removed []string) Action {
+	if p.queue == nil {
+		return Action{}
+	}
+	gone := func(path string) bool {
+		return slices.ContainsFunc(removed, func(r string) bool { return path == r || strings.HasPrefix(path, r+"/") })
+	}
+	if gone(p.queue[p.track-1]) {
+		return p.halt()
+	}
+	before := len(p.queue)
+	track := 1
+	for _, path := range p.queue[:p.track-1] {
+		if !gone(path) {
+			track++
+		}
+	}
+	p.queue = slices.DeleteFunc(p.queue, gone)
+	p.track = track
+	if len(p.queue) != before {
+		p.resetShuffle()
+		p.record(track)
+	}
+	return Action{}
 }
 
 // Pause pauses at once, or after loading when a track is loading.
@@ -162,7 +221,7 @@ func (p *Player) SetShuffle(on bool) {
 	}
 }
 
-// Eject stops playback and asks for the disc to be ejected.
+// Eject stops disc playback and asks for the disc to be ejected.
 func (p *Player) Eject() (Action, error) {
 	switch p.drive {
 	case DriveLost:
@@ -170,7 +229,9 @@ func (p *Player) Eject() (Action, error) {
 	case DriveNotAnswering:
 		return Action{}, ErrDriveNotAnswering
 	}
-	p.markStopped()
+	if p.queue == nil {
+		p.markStopped()
+	}
 	return Action{Kind: ActionEject}, nil
 }
 
@@ -190,7 +251,12 @@ func (p *Player) Apply(e Event) Action {
 			p.position = e.Position
 		}
 	case PlaybackEnded:
-		p.markStopped()
+		return p.ended()
+	case FileFailed:
+		if p.queue != nil {
+			p.markStopped()
+			p.err = ErrNoSuchFile
+		}
 	case PlayerFailed:
 		if p.status != StatusStopped {
 			p.markStopped()
@@ -200,7 +266,38 @@ func (p *Player) Apply(e Event) Action {
 	return Action{}
 }
 
+// ended starts the next file of the queue, or stops.
+func (p *Player) ended() Action {
+	if p.queue == nil {
+		p.markStopped()
+		return Action{}
+	}
+	if p.status != StatusPlaying && p.status != StatusPaused {
+		return Action{}
+	}
+	var a Action
+	var err error
+	if p.shuffle {
+		a, err = p.nextShuffled()
+	} else {
+		a, err = p.start(p.track + 1)
+	}
+	if err != nil {
+		p.markStopped()
+		return Action{}
+	}
+	return a
+}
+
+// ready tells whether the current source can play.
 func (p *Player) ready() error {
+	if p.queue != nil {
+		return nil
+	}
+	return p.driveReady()
+}
+
+func (p *Player) driveReady() error {
 	switch p.drive {
 	case DriveReady:
 		if p.disc == nil {
@@ -218,7 +315,7 @@ func (p *Player) ready() error {
 }
 
 func (p *Player) begin(track int) (Action, error) {
-	if track < 1 || track > len(p.disc.Tracks) {
+	if track < 1 || track > p.count() {
 		return Action{}, ErrNoSuchTrack
 	}
 	p.status = StatusLoading
@@ -226,7 +323,18 @@ func (p *Player) begin(track int) (Action, error) {
 	p.position = 0
 	p.err = nil
 	p.pausePending = false
+	if p.queue != nil {
+		return Action{Kind: ActionPlayFile, Path: p.queue[track-1]}, nil
+	}
 	return Action{Kind: ActionPlayTrack, Track: track}, nil
+}
+
+// count is the number of tracks of the current source.
+func (p *Player) count() int {
+	if p.queue != nil {
+		return len(p.queue)
+	}
+	return len(p.disc.Tracks)
 }
 
 func (p *Player) start(track int) (Action, error) {
@@ -239,7 +347,7 @@ func (p *Player) start(track int) (Action, error) {
 
 func (p *Player) nextShuffled() (Action, error) {
 	var left []int
-	for n := 1; n <= len(p.disc.Tracks); n++ {
+	for n := 1; n <= p.count(); n++ {
 		if !p.played[n] {
 			left = append(left, n)
 		}
@@ -286,6 +394,10 @@ func (p *Player) markStopped() {
 	p.track = 0
 	p.position = 0
 	p.pausePending = false
+	if p.queue != nil {
+		p.queue = nil
+		p.resetShuffle()
+	}
 }
 
 func (p *Player) halt() Action {
@@ -297,9 +409,12 @@ func (p *Player) halt() Action {
 }
 
 func (p *Player) discChanged(d *Disc) Action {
-	a := p.halt()
-	p.resetShuffle()
-	p.err = nil
+	var a Action
+	if p.queue == nil {
+		a = p.halt()
+		p.resetShuffle()
+		p.err = nil
+	}
 	if d == nil {
 		p.disc = nil
 		p.drive = DriveNoDisc
@@ -323,7 +438,7 @@ func (p *Player) driveChanged(s DriveState) Action {
 	default:
 		return Action{}
 	}
-	if p.status == StatusStopped {
+	if p.status == StatusStopped || p.queue != nil {
 		return Action{}
 	}
 	a := p.halt()
@@ -345,7 +460,7 @@ func (p *Player) trackLoaded() Action {
 }
 
 func (p *Player) trackChanged(track int) Action {
-	if p.status != StatusPlaying && p.status != StatusPaused {
+	if p.queue != nil || p.status != StatusPlaying && p.status != StatusPaused {
 		return Action{}
 	}
 	if p.disc == nil || track < 1 || track > len(p.disc.Tracks) {

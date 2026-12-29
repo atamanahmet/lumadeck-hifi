@@ -26,6 +26,9 @@ func renderState(w io.Writer, raw json.RawMessage) error {
 		problem = s.Error.Code + ": " + s.Error.Message
 	}
 	fmt.Fprintf(w, "status    %s\n", s.Status)
+	if s.Path != nil {
+		fmt.Fprintf(w, "file      %s\n", *s.Path)
+	}
 	fmt.Fprintf(w, "track     %s\n", track)
 	fmt.Fprintf(w, "position  %s\n", clock(s.PositionMS))
 	fmt.Fprintf(w, "volume    %d\n", s.Volume)
@@ -91,7 +94,14 @@ func renderEvent(w io.Writer, m protocol.Message) error {
 		if err := json.Unmarshal(m.Data, &p); err != nil {
 			return err
 		}
-		_, err := fmt.Fprintf(w, "position  track %d %s\n", p.Track, clock(p.PositionMS))
+		what := ""
+		if p.Track != nil {
+			what = fmt.Sprintf("track %d", *p.Track)
+		}
+		if p.Path != nil {
+			what = *p.Path
+		}
+		_, err := fmt.Fprintf(w, "position  %s %s\n", what, clock(p.PositionMS))
 		return err
 	case protocol.TopicDisc:
 		var d protocol.DiscData

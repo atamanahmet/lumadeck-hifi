@@ -91,7 +91,7 @@ func TestDecodeArgs(t *testing.T) {
 func TestOKReplyMatchesTheDocument(t *testing.T) {
 	track, disc := 3, "d41d"
 	state := StateData{
-		Status: "loading", Track: &track, PositionMS: 0, Volume: 80,
+		Source: SourceCD, Status: "loading", Track: &track, PositionMS: 0, Volume: 80,
 		Shuffle: false, Drive: "ready", DiscID: &disc,
 	}
 
@@ -100,7 +100,7 @@ func TestOKReplyMatchesTheDocument(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OKReply error = %v", err)
 	}
-	want := `{"v":1,"id":"2","ok":true,"result":{"status":"loading","track":3,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null}}` + "\n"
+	want := `{"v":1,"id":"2","ok":true,"result":{"status":"loading","track":3,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null}}` + "\n"
 	if string(b) != want {
 		t.Errorf("reply = %s, want %s", b, want)
 	}
@@ -125,15 +125,15 @@ func TestFailReplyWithoutIDSendsNull(t *testing.T) {
 }
 
 func TestEventLines(t *testing.T) {
-	b, _ := EventLine("position", PositionData{Track: 3, PositionMS: 1000})
-	want := `{"v":1,"event":"position","data":{"track":3,"position_ms":1000}}` + "\n"
+	b, _ := EventLine("position", PositionData{Track: new(3), PositionMS: 1000})
+	want := `{"v":1,"event":"position","data":{"track":3,"position_ms":1000,"path":null}}` + "\n"
 	if string(b) != want {
 		t.Errorf("position event = %s, want %s", b, want)
 	}
 
 	code := &ErrorData{Code: CodeDriveLost, Message: "drive lost"}
-	b, _ = EventLine("state", StateData{Status: "stopped", Volume: 80, Drive: "lost", Error: code})
-	want = `{"v":1,"event":"state","data":{"status":"stopped","track":null,"position_ms":0,"volume":80,"shuffle":false,"drive":"lost","disc_id":null,"error":{"code":"drive_lost","message":"drive lost"}}}` + "\n"
+	b, _ = EventLine("state", StateData{Source: SourceCD, Status: "stopped", Volume: 80, Drive: "lost", Error: code})
+	want = `{"v":1,"event":"state","data":{"status":"stopped","track":null,"position_ms":0,"volume":80,"shuffle":false,"drive":"lost","disc_id":null,"error":{"code":"drive_lost","message":"drive lost"},"source":"cd","path":null}}` + "\n"
 	if string(b) != want {
 		t.Errorf("state event = %s, want %s", b, want)
 	}
@@ -176,8 +176,8 @@ func TestParseMessageReadsRepliesAndEvents(t *testing.T) {
 		t.Errorf("failed reply = %+v, %v", fail, err)
 	}
 
-	ev, err := ParseMessage([]byte(`{"v":1,"event":"position","data":{"track":3,"position_ms":1000}}`))
-	if err != nil || !ev.IsEvent() || ev.Event != "position" || string(ev.Data) != `{"track":3,"position_ms":1000}` {
+	ev, err := ParseMessage([]byte(`{"v":1,"event":"position","data":{"track":3,"position_ms":1000,"path":null}}`))
+	if err != nil || !ev.IsEvent() || ev.Event != "position" || string(ev.Data) != `{"track":3,"position_ms":1000,"path":null}` {
 		t.Errorf("event = %+v, %v", ev, err)
 	}
 }

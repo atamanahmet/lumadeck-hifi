@@ -21,6 +21,8 @@ type Backend interface {
 	State() domain.State
 	Disc() (domain.Disc, bool)
 	Play(track int) (domain.State, error)
+	PlayFiles(paths []string, index int) (domain.State, error)
+	Forget(paths []string)
 	Pause() (domain.State, error)
 	Stop() (domain.State, error)
 	Next() (domain.State, error)
@@ -38,6 +40,8 @@ type Backend interface {
 // Library is the song list. Without one the list is empty.
 type Library interface {
 	Songs() ([]domain.Song, int64)
+	Has(paths []string) bool
+	Delete(paths []string) error
 }
 
 // Options sets the server limits.

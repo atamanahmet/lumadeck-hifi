@@ -21,12 +21,13 @@ import (
 
 type audio struct{ events chan app.AudioEvent }
 
-func (audio) PlayTrack(context.Context, int) error { return nil }
-func (audio) Pause(context.Context) error          { return nil }
-func (audio) Resume(context.Context) error         { return nil }
-func (audio) Stop(context.Context) error           { return nil }
-func (audio) SetVolume(context.Context, int) error { return nil }
-func (a audio) Events() <-chan app.AudioEvent      { return a.events }
+func (audio) PlayTrack(context.Context, int) error   { return nil }
+func (audio) PlayFile(context.Context, string) error { return nil }
+func (audio) Pause(context.Context) error            { return nil }
+func (audio) Resume(context.Context) error           { return nil }
+func (audio) Stop(context.Context) error             { return nil }
+func (audio) SetVolume(context.Context, int) error   { return nil }
+func (a audio) Events() <-chan app.AudioEvent        { return a.events }
 
 type drive struct {
 	disc domain.Disc

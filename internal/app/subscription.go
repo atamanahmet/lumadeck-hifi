@@ -22,6 +22,7 @@ const (
 // Position is a position event.
 type Position struct {
 	Track    int
+	Path     string
 	Position time.Duration
 }
 

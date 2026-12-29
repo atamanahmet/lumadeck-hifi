@@ -69,6 +69,7 @@ func run() error {
 		Binary:      cfg.MPVBinary,
 		Socket:      cfg.MPVSocket,
 		CDDADevice:  drv.Path(),
+		MusicDir:    cfg.MusicDir,
 		AudioDevice: cfg.AudioDevice,
 		CacheBytes:  cfg.CacheBytes,
 		Volume:      store.Load(),

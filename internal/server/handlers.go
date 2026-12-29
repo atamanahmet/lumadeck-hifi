@@ -75,6 +75,10 @@ func (s *Server) execute(req protocol.Request, sub *app.Subscription) (any, func
 		return s.selectRelease(req)
 	case "library.songs":
 		return s.songs(req)
+	case "library.play":
+		return s.playFiles(req)
+	case "library.delete":
+		return s.deleteFiles(req)
 	}
 	return nil, nil, &protocol.Error{Code: protocol.CodeUnknownCommand, Message: fmt.Sprintf("unknown command %q", req.Cmd)}
 }
@@ -191,6 +195,8 @@ func codeOf(err error) string {
 		return protocol.CodeInvalidArgs
 	case errors.Is(err, domain.ErrNoCover):
 		return protocol.CodeNoCover
+	case errors.Is(err, domain.ErrNoSuchFile):
+		return protocol.CodeNoSuchFile
 	}
 	return protocol.CodeInternal
 }
@@ -202,6 +208,11 @@ func stateData(st domain.State) protocol.StateData {
 		Volume:     st.Volume,
 		Shuffle:    st.Shuffle,
 		Drive:      driveName(st.Drive),
+		Source:     protocol.SourceCD,
+		Path:       optional(st.Path),
+	}
+	if st.Path != "" {
+		d.Source = protocol.SourceFiles
 	}
 	if st.Track > 0 {
 		d.Track = &st.Track

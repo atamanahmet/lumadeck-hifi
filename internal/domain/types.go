@@ -86,6 +86,8 @@ type State struct {
 	Drive    DriveState
 	DiscID   string
 	Err      error
+	// Path is the file that plays. It is empty when the source is the disc.
+	Path string
 }
 
 var (
@@ -98,6 +100,7 @@ var (
 	ErrInvalidVolume     = errors.New("volume must be 0 to 100")
 	ErrNoCover           = errors.New("no cover for this disc")
 	ErrNoRelease         = errors.New("no such release to choose")
+	ErrNoSuchFile        = errors.New("no such file")
 )
 
 // ActionKind says what the caller must do after a command or an event.
@@ -112,14 +115,16 @@ const (
 	ActionStop
 	ActionSetVolume
 	ActionEject
+	ActionPlayFile
 )
 
 // Action is the work for an adapter. Track is used by ActionPlayTrack.
-// Level is used by ActionSetVolume. ActionEject means stop the player, then eject.
+// Path is used by ActionPlayFile. Level is used by ActionSetVolume. ActionEject means stop the player, then eject.
 type Action struct {
 	Kind  ActionKind
 	Track int
 	Level int
+	Path  string
 }
 
 // Event is something an adapter reports to the player.
@@ -140,8 +145,11 @@ type TrackChanged struct{ Track int }
 // PositionChanged reports the playing position.
 type PositionChanged struct{ Position time.Duration }
 
-// PlaybackEnded reports that the disc finished.
+// PlaybackEnded reports that the disc or the current file finished.
 type PlaybackEnded struct{}
+
+// FileFailed reports that the current file cannot be played.
+type FileFailed struct{}
 
 // PlayerFailed reports that the audio player stopped working.
 type PlayerFailed struct{}
@@ -153,3 +161,4 @@ func (TrackChanged) event()      {}
 func (PositionChanged) event()   {}
 func (PlaybackEnded) event()     {}
 func (PlayerFailed) event()      {}
+func (FileFailed) event()        {}

@@ -10,9 +10,11 @@ import (
 	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
 )
 
-// SongSource lists the songs that exist now, in a stable order.
+// SongSource lists the songs that exist now, in a stable order, and deletes
+// songs and folders.
 type SongSource interface {
 	Scan(ctx context.Context) ([]domain.Song, error)
+	Delete(paths []string) error
 }
 
 // LibraryConfig says when the library is scanned again. A scan starts after
@@ -32,6 +34,7 @@ type Library struct {
 	mu       sync.Mutex
 	songs    []domain.Song
 	revision int64
+	rescan   chan struct{}
 }
 
 // NewLibrary returns an empty library. The first revision should differ between
@@ -40,7 +43,7 @@ func NewLibrary(source SongSource, cfg LibraryConfig, revision int64, log *slog.
 	if cfg.Quiet <= 0 {
 		cfg.Quiet = 3 * time.Second
 	}
-	return &Library{source: source, cfg: cfg, revision: revision, log: log}
+	return &Library{source: source, cfg: cfg, revision: revision, log: log, rescan: make(chan struct{}, 1)}
 }
 
 // Songs returns the songs and their revision. The caller must not change them.
@@ -48,6 +51,29 @@ func (l *Library) Songs() ([]domain.Song, int64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.songs, l.revision
+}
+
+// Has tells whether every path is a song.
+func (l *Library) Has(paths []string) bool {
+	songs, _ := l.Songs()
+	missing := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		missing[p] = true
+	}
+	for _, s := range songs {
+		delete(missing, s.Path)
+	}
+	return len(missing) == 0
+}
+
+// Delete removes songs and folders, then scans without waiting.
+func (l *Library) Delete(paths []string) error {
+	err := l.source.Delete(paths)
+	select {
+	case l.rescan <- struct{}{}:
+	default:
+	}
+	return err
 }
 
 // Run scans once, then after each change, until ctx ends.
@@ -62,6 +88,8 @@ func (l *Library) Run(ctx context.Context) {
 			return
 		case <-l.cfg.Changes:
 			quiet.Reset(l.cfg.Quiet)
+		case <-l.rescan:
+			l.scan(ctx)
 		case <-quiet.C:
 			l.scan(ctx)
 		}

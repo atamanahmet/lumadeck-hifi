@@ -77,9 +77,11 @@ func (f *fakeMPV) serve(c net.Conn) {
 			f.send(fmt.Sprintf(`{"request_id":%d,"error":"success"}`, m.RequestID))
 		}
 		switch {
-		case line == "loadfile cdda://":
+		case strings.HasPrefix(line, "loadfile "):
 			f.send(`{"event":"file-loaded"}`)
-			f.chapter(0)
+			if line == "loadfile cdda://" {
+				f.chapter(0)
+			}
 		case strings.HasPrefix(line, "set_property chapter "):
 			var n int
 			fmt.Sscanf(line, "set_property chapter %d", &n)

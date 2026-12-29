@@ -22,6 +22,7 @@ const (
 	CodeDriveNotAnswering  = "drive_not_answering"
 	CodePlayerUnavailable  = "player_unavailable"
 	CodeNoCover            = "no_cover"
+	CodeNoSuchFile         = "no_such_file"
 	CodeInternal           = "internal"
 )
 
@@ -136,6 +137,8 @@ type StateData struct {
 	Drive      string     `json:"drive"`
 	DiscID     *string    `json:"disc_id"`
 	Error      *ErrorData `json:"error"`
+	Source     string     `json:"source"`
+	Path       *string    `json:"path"`
 }
 
 // Topic names for subscribe, and the names of the events.
@@ -241,8 +244,29 @@ type ServerInfo struct {
 
 // PositionData is the data of a position event.
 type PositionData struct {
-	Track      int   `json:"track"`
-	PositionMS int64 `json:"position_ms"`
+	Track      *int    `json:"track"`
+	PositionMS int64   `json:"position_ms"`
+	Path       *string `json:"path"`
+}
+
+// Sources of a state.
+const (
+	SourceCD    = "cd"
+	SourceFiles = "files"
+)
+
+// PathsArgs are the args of library.delete.
+type PathsArgs struct {
+	Paths []string `json:"paths"`
+}
+
+// MaxPaths is the most paths one command takes.
+const MaxPaths = 500
+
+// PlayFilesArgs are the args of library.play.
+type PlayFilesArgs struct {
+	Paths []string `json:"paths"`
+	Index int      `json:"index"`
 }
 
 type reply struct {

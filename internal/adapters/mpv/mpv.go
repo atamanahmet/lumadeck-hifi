@@ -1,4 +1,4 @@
-// Package mpv plays CD tracks through an mpv process that this package starts
+// Package mpv plays CD tracks and music files through an mpv process that this package starts
 // and talks to over mpv's JSON IPC socket.
 package mpv
 
@@ -32,6 +32,7 @@ type Config struct {
 	Binary      string
 	Socket      string
 	CDDADevice  string
+	MusicDir    string
 	AudioDevice string
 	CacheBytes  int64
 	Volume      int
@@ -68,6 +69,8 @@ type Player struct {
 	emitted int
 	volume  int
 	lastPos time.Time
+	// file is the music file asked for, empty for the disc.
+	file string
 }
 
 type reply struct {
@@ -144,6 +147,9 @@ func (p *Player) PlayTrack(ctx context.Context, track int) error {
 		return err
 	}
 	p.mu.Lock()
+	if p.file != "" {
+		p.file, p.loaded, p.chapter, p.emitted = "", false, -1, 0
+	}
 	p.target = track - 1
 	p.lastPos = time.Time{}
 	loaded, same := p.loaded, p.chapter == track-1
@@ -160,6 +166,21 @@ func (p *Player) PlayTrack(ctx context.Context, track int) error {
 	return nil
 }
 
+// PlayFile plays a file of the music folder, starting mpv when needed.
+func (p *Player) PlayFile(ctx context.Context, path string) error {
+	if err := p.ensure(ctx); err != nil {
+		return err
+	}
+	if err := p.request(ctx, "set_property", "pause", false); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.file, p.loaded, p.target, p.chapter, p.emitted = path, false, -1, -1, 0
+	p.lastPos = time.Time{}
+	p.mu.Unlock()
+	return p.request(ctx, "loadfile", filepath.Join(p.cfg.MusicDir, filepath.FromSlash(path)))
+}
+
 // Pause pauses playback.
 func (p *Player) Pause(ctx context.Context) error {
 	return p.ifConnected(ctx, "set_property", "pause", true)
@@ -173,7 +194,7 @@ func (p *Player) Resume(ctx context.Context) error {
 // Stop stops playback and lets mpv release the drive.
 func (p *Player) Stop(ctx context.Context) error {
 	p.mu.Lock()
-	p.target = -1
+	p.target, p.file = -1, ""
 	p.mu.Unlock()
 	return p.ifConnected(ctx, "stop")
 }
@@ -243,7 +264,7 @@ func (p *Player) ensure(ctx context.Context) error {
 	}
 	p.mu.Lock()
 	p.conn, p.proc = conn, proc
-	p.loaded, p.target, p.chapter, p.emitted = false, -1, -1, 0
+	p.loaded, p.target, p.chapter, p.emitted, p.file = false, -1, -1, 0, ""
 	p.mu.Unlock()
 	go p.read(conn)
 	for id, name := range map[int]string{observeChapter: "chapter", observeTimePos: "time-pos"} {
@@ -397,15 +418,7 @@ func (p *Player) onEvent(m message) {
 	case "file-loaded":
 		p.onFileLoaded()
 	case "end-file":
-		p.mu.Lock()
-		p.loaded, p.target, p.chapter, p.emitted = false, -1, -1, 0
-		p.mu.Unlock()
-		switch m.Reason {
-		case "eof":
-			p.events <- app.AudioEvent{Kind: app.AudioEnded}
-		case "error":
-			p.events <- app.AudioEvent{Kind: app.AudioFailed}
-		}
+		p.onEndFile(m.Reason)
 	case "property-change":
 		switch m.Name {
 		case "chapter":
@@ -416,11 +429,33 @@ func (p *Player) onEvent(m message) {
 	}
 }
 
+// onEndFile reports the end of what plays. A stop is also sent for the item
+// that a new load replaces, so it keeps the track that is waited for.
+func (p *Player) onEndFile(reason string) {
+	p.mu.Lock()
+	file, loaded := p.file, p.loaded
+	p.loaded, p.chapter, p.emitted = false, -1, 0
+	if reason == "eof" || reason == "error" {
+		p.target = -1
+	}
+	p.mu.Unlock()
+	switch {
+	case reason == "error":
+		p.events <- app.AudioEvent{Kind: app.AudioFailed, Path: file}
+	case reason == "eof" && (file == "" || loaded):
+		p.events <- app.AudioEvent{Kind: app.AudioEnded, Path: file}
+	}
+}
+
 func (p *Player) onFileLoaded() {
 	p.mu.Lock()
 	p.loaded = true
-	target := p.target
+	target, file := p.target, p.file
 	p.mu.Unlock()
+	if file != "" {
+		p.events <- app.AudioEvent{Kind: app.AudioStarted, Path: file}
+		return
+	}
 	switch {
 	case target < 0:
 	case target == 0:
@@ -436,6 +471,10 @@ func (p *Player) onChapter(data json.RawMessage) {
 		return
 	}
 	p.mu.Lock()
+	if p.file != "" {
+		p.mu.Unlock()
+		return
+	}
 	p.chapter = *n
 	if p.target >= 0 {
 		hit := *n == p.target

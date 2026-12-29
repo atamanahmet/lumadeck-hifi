@@ -146,10 +146,21 @@ func (s *Service) PublishLibrary(revision int64) {
 
 // Play starts or resumes playback. Track 0 means resume, or start at track 1.
 func (s *Service) Play(track int) (domain.State, error) {
-	if s.needsRefresh() {
+	if s.needsRefresh(track) {
 		s.refresh()
 	}
 	return s.command(func(p *domain.Player) (domain.Action, error) { return p.Play(track) })
+}
+
+// PlayFiles plays music files in the given order, starting at index. The caller
+// checks that the files exist.
+func (s *Service) PlayFiles(paths []string, index int) (domain.State, error) {
+	return s.command(func(p *domain.Player) (domain.Action, error) { return p.PlayFiles(paths, index) })
+}
+
+// Forget takes deleted files and folders out of the queue.
+func (s *Service) Forget(paths []string) {
+	s.command(func(p *domain.Player) (domain.Action, error) { return p.Forget(paths), nil })
 }
 
 // Pause pauses playback.
@@ -164,7 +175,7 @@ func (s *Service) Stop() (domain.State, error) {
 
 // Next starts the next track.
 func (s *Service) Next() (domain.State, error) {
-	if s.needsRefresh() {
+	if s.needsRefresh(0) {
 		s.refresh()
 	}
 	return s.command(func(p *domain.Player) (domain.Action, error) { return p.Next() })
@@ -202,10 +213,12 @@ func (s *Service) discLocked() *domain.Disc {
 	return &d
 }
 
-func (s *Service) needsRefresh() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	st := s.player.State()
+// needsRefresh tells whether the disc must be read before a play command.
+func (s *Service) needsRefresh(track int) bool {
+	st := s.State()
+	if track == 0 && st.Path != "" {
+		return false
+	}
 	return st.Status == domain.StatusStopped || st.Drive != domain.DriveReady
 }
 
@@ -258,7 +271,7 @@ func (s *Service) publishLocked(before, after domain.State) {
 
 func (s *Service) run(a domain.Action) {
 	timeout := s.cfg.CommandTimeout
-	if a.Kind == domain.ActionPlayTrack {
+	if a.Kind == domain.ActionPlayTrack || a.Kind == domain.ActionPlayFile {
 		timeout = s.cfg.PlayTimeout
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -267,6 +280,8 @@ func (s *Service) run(a domain.Action) {
 	switch a.Kind {
 	case domain.ActionPlayTrack:
 		err = s.audio.PlayTrack(ctx, a.Track)
+	case domain.ActionPlayFile:
+		err = s.audio.PlayFile(ctx, a.Path)
 	case domain.ActionPause:
 		err = s.audio.Pause(ctx)
 	case domain.ActionResume:
@@ -289,7 +304,7 @@ func (s *Service) run(a domain.Action) {
 
 func (s *Service) audioError(err error) {
 	s.log.Warn("audio command failed", "error", err)
-	if errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.DeadlineExceeded) && s.State().Path == "" {
 		s.handle(domain.DriveStateChanged{State: domain.DriveNotAnswering}, true)
 		return
 	}
@@ -297,9 +312,11 @@ func (s *Service) audioError(err error) {
 }
 
 func (s *Service) eject(ctx context.Context) {
-	if err := s.audio.Stop(ctx); err != nil {
-		s.audioError(err)
-		return
+	if s.State().Path == "" {
+		if err := s.audio.Stop(ctx); err != nil {
+			s.audioError(err)
+			return
+		}
 	}
 	dctx, cancel := context.WithTimeout(context.Background(), s.cfg.DriveTimeout)
 	defer cancel()
@@ -358,7 +375,7 @@ func (s *Service) onAudio(e AudioEvent) {
 	case AudioDied:
 		s.handle(domain.PlayerFailed{}, false)
 	case AudioStarted:
-		if st.Status == domain.StatusLoading && st.Track == e.Track {
+		if st.Status == domain.StatusLoading && st.Track == e.Track && st.Path == e.Path {
 			s.handle(domain.TrackLoaded{}, false)
 		}
 	case AudioTrackChanged:
@@ -366,9 +383,19 @@ func (s *Service) onAudio(e AudioEvent) {
 	case AudioPosition:
 		s.onPosition(e.Position)
 	case AudioEnded:
-		s.onEnded(st)
+		switch {
+		case st.Path != e.Path:
+		case st.Path != "":
+			s.handle(domain.PlaybackEnded{}, false)
+		default:
+			s.onEnded(st)
+		}
 	case AudioFailed:
-		if st.Status != domain.StatusStopped {
+		switch {
+		case st.Path != e.Path:
+		case st.Path != "":
+			s.handle(domain.FileFailed{}, false)
+		case st.Status != domain.StatusStopped:
 			s.handle(domain.DriveStateChanged{State: domain.DriveLost}, false)
 		}
 	}
@@ -393,17 +420,19 @@ func (s *Service) onPosition(discTime time.Duration) {
 	if st.Status != domain.StatusPlaying && st.Status != domain.StatusPaused {
 		return
 	}
-	d, ok := s.player.Disc()
-	if !ok || st.Track < 1 || st.Track > len(d.Tracks) {
-		return
+	pos := discTime
+	if st.Path == "" {
+		d, ok := s.player.Disc()
+		if !ok || st.Track < 1 || st.Track > len(d.Tracks) {
+			return
+		}
+		for _, t := range d.Tracks[:st.Track-1] {
+			pos -= t.Length
+		}
+		pos = max(pos, 0)
 	}
-	var start time.Duration
-	for _, t := range d.Tracks[:st.Track-1] {
-		start += t.Length
-	}
-	pos := max(discTime-start, 0)
 	s.player.Apply(domain.PositionChanged{Position: pos})
-	p := Position{Track: st.Track, Position: pos}
+	p := Position{Track: st.Track, Path: st.Path, Position: pos}
 	for sub := range s.subs {
 		sub.putPosition(p)
 	}

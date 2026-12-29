@@ -63,10 +63,7 @@ func TestInsertedDiscIsReadWithoutAPlayCommand(t *testing.T) {
 
 	c.changes <- struct{}{}
 
-	st := c.waitState(t, func(st domain.State) bool { return st.DiscID == "d1" })
-	if st.Drive != domain.DriveReady {
-		t.Errorf("drive = %v, want ready", st.Drive)
-	}
+	c.waitState(t, func(st domain.State) bool { return st.DiscID == "d1" && st.Drive == domain.DriveReady })
 	if d, ok := c.svc.Disc(); !ok || len(d.Tracks) != 3 {
 		t.Errorf("Disc() = %+v, %v, want 3 tracks", d, ok)
 	}
