@@ -46,7 +46,7 @@ Rules:
 ## 4. Data types
 Times are integers in milliseconds. Track numbers are 1 based, as printed on a CD.
 
-The player plays from one of two sources: the CD, or FLAC files in its music folder. A song `path` is relative to the music folder with `/` between parts, for example `Ride the Lightning/01 Fight Fire.flac`.
+The player plays from one of two sources: the CD, or FLAC files in its music folder. A song `path` is relative to the music folder with `/` between parts, for example `Test Album/01 Test Song.flac`.
 
 State, sent whole every time (so a client that missed events or just reconnected is correct after the next one):
 
@@ -101,7 +101,7 @@ Disc:
 
 Song:
 
-    {"path":"Ride the Lightning/01 Fight Fire.flac","title":"Fight Fire with Fire","artist":"Metallica","album":"Ride the Lightning","genres":["Thrash Metal"],"year":1984,"number":1,"length_ms":284000,"plays":0,"added":1767000000000}
+    {"path":"Test Album/01 Test Song.flac","title":"Test Song","artist":"Test Artist","album":"Test Album","genres":["Test Genre"],"year":2001,"number":1,"length_ms":284000,"plays":0,"added":1767000000000}
 
 | Field | Values |
 |---|---|
@@ -143,6 +143,7 @@ Playlist: there is one, kept as `Saved.m3u` in the music folder, one path per li
 | `disc.select` | `{release}` | disc | `no_disc`, `invalid_args` |
 | `library.songs` | `{offset?}` | `{songs, total, revision}` | `invalid_args` |
 | `library.play` | `{paths, index?}` | state | `invalid_args`, `no_such_file`, `player_unavailable`, `busy` |
+| `library.delete` | `{paths}` | `{}` | `invalid_args`, `no_such_file` |
 | `playlist.get` | | `{paths}` | |
 | `playlist.add` | `{paths}` | `{paths}` | `invalid_args`, `no_such_file`, `playlist_full` |
 | `playlist.remove` | `{paths}` | `{paths}` | `invalid_args` |
@@ -164,6 +165,8 @@ Meaning:
 - Metadata never blocks playback. A `disc` event is sent when the lookup ends and again when the cover is loaded. The service does not retry a failed lookup until the disc changes.
 - `library.songs`: songs in a fixed order (folder by folder, clients sort as they like), starting at `offset` (0 when left out), as many as fit well under the line limit. `total` is the number of songs. An `offset` at or past `total` gives an empty list. The client asks again until it has `total`, and starts over when `revision` differs. Compare `revision` only for equality.
 - `library.play`: plays `paths` in the order given (1 to 500, repeats allowed), starting at `paths[index]` (0 based, 0 when left out), and stops after the last one. If any path is not a song, `no_such_file` is returned and nothing changes. `player.pause`, `player.stop`, `player.next`, `player.prev`, `player.volume` and `player.shuffle` work on these songs as on a disc. If a file cannot be played when its turn comes, playback stops and `state.error` says why. No gapless playback.
+- `library.delete`: removes 1 to 500 paths from the SD card. A path is a song, or a folder, which goes with everything in it, also files that are not songs. The music folder itself, hidden names and symbolic links are refused. If any path is refused, `no_such_file` is returned and nothing is removed. There is no undo. Playback stops when the current file is deleted, other deleted files leave the queue. A `library` event follows.
+- Roles: the player has none, its socket trusts whoever can open it. A gateway must allow `library.delete`, `playlist.remove` and `anim.remove` only to admins, adding is for users. Clients ask the user to confirm before they send a delete.
 - `playlist.add`: puts paths at the end and skips those already there. It adds all or none.
 - `playlist.remove`: paths that are not in the list are ignored.
 
@@ -216,11 +219,11 @@ There is no automatic retry and no USB reset anywhere in the service. After `dri
 
     -> {"v":1,"id":"1","cmd":"subscribe"}
     <- {"v":1,"id":"1","ok":true,"result":{}}
-    <- {"v":1,"event":"state","data":{"status":"stopped","track":null,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null}}
+    <- {"v":1,"event":"state","data":{"status":"stopped","track":null,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null}}
     -> {"v":1,"id":"2","cmd":"player.play","args":{"track":3}}
-    <- {"v":1,"id":"2","ok":true,"result":{"status":"loading","track":3,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null}}
-    <- {"v":1,"event":"state","data":{"status":"playing","track":3,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null}}
-    <- {"v":1,"event":"position","data":{"track":3,"position_ms":1000}}
+    <- {"v":1,"id":"2","ok":true,"result":{"status":"loading","track":3,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null}}
+    <- {"v":1,"event":"state","data":{"status":"playing","track":3,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null}}
+    <- {"v":1,"event":"position","data":{"track":3,"position_ms":1000,"path":null}}
     -> {"v":1,"id":"3","cmd":"player.next"}
     <- {"v":1,"id":"3","ok":false,"error":{"code":"busy","message":"track change in progress"}}
 
