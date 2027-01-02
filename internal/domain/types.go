@@ -82,16 +82,19 @@ type State struct {
 	Track    int
 	Position time.Duration
 	Volume   int
-	Shuffle  bool
-	Drive    DriveState
-	DiscID   string
-	Err      error
+	// VolumeMax is the highest volume level that may be set.
+	VolumeMax int
+	Shuffle   bool
+	Drive     DriveState
+	DiscID    string
+	Err       error
 	// Path is the file that plays. It is empty when the source is the disc.
 	Path string
 }
 
 var (
 	ErrNoDisc            = errors.New("no disc in the drive")
+	ErrInvalidVolumeMax  = errors.New("the highest volume must be 1 to 100")
 	ErrNoSuchTrack       = errors.New("no such track")
 	ErrBusy              = errors.New("busy, try again after the state changes")
 	ErrDriveLost         = errors.New("drive lost")
@@ -128,7 +131,9 @@ type Action struct {
 	Kind  ActionKind
 	Track int
 	Level int
-	Path  string
+	// Max is the highest volume level, sent with a volume.
+	Max  int
+	Path string
 
 	Position time.Duration
 }

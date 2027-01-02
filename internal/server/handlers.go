@@ -58,6 +58,10 @@ func (s *Server) execute(req protocol.Request, sub *app.Subscription) (any, func
 		return s.seek(req)
 	case "player.volume":
 		return s.volume(req)
+	case "player.volume_max":
+		return s.volumeMax(req)
+	case "player.volume_range":
+		return s.volumeRange(req)
 	case "player.shuffle":
 		return s.shuffle(req)
 	case "drive.eject":
@@ -168,6 +172,17 @@ func (s *Server) volume(req protocol.Request) (any, func(), *protocol.Error) {
 	return s.state(s.be.SetVolume(*args.Level))
 }
 
+func (s *Server) volumeMax(req protocol.Request) (any, func(), *protocol.Error) {
+	var args protocol.VolumeMaxArgs
+	if perr := protocol.DecodeArgs(req.Args, &args); perr != nil {
+		return nil, nil, perr
+	}
+	if args.Max == nil {
+		return nil, nil, &protocol.Error{Code: protocol.CodeInvalidArgs, Message: "max is needed"}
+	}
+	return s.state(s.be.SetVolumeMax(*args.Max))
+}
+
 func (s *Server) shuffle(req protocol.Request) (any, func(), *protocol.Error) {
 	var args protocol.ShuffleArgs
 	if perr := protocol.DecodeArgs(req.Args, &args); perr != nil {
@@ -208,7 +223,7 @@ func codeOf(err error) string {
 		return protocol.CodeDriveNotAnswering
 	case errors.Is(err, domain.ErrPlayerUnavailable):
 		return protocol.CodePlayerUnavailable
-	case errors.Is(err, domain.ErrInvalidVolume), errors.Is(err, domain.ErrNoRelease):
+	case errors.Is(err, domain.ErrInvalidVolume), errors.Is(err, domain.ErrInvalidVolumeMax), errors.Is(err, domain.ErrNoRelease):
 		return protocol.CodeInvalidArgs
 	case errors.Is(err, domain.ErrNoCover):
 		return protocol.CodeNoCover
@@ -227,6 +242,7 @@ func (s *Server) stateData(st domain.State) protocol.StateData {
 		Status:     statusName(st.Status),
 		PositionMS: st.Position.Milliseconds(),
 		Volume:     st.Volume,
+		VolumeMax:  st.VolumeMax,
 		Shuffle:    st.Shuffle,
 		Drive:      driveName(st.Drive),
 		Source:     protocol.SourceCD,

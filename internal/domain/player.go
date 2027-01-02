@@ -16,6 +16,7 @@ type Player struct {
 	track        int
 	position     time.Duration
 	volume       int
+	volumeMax    int
 	shuffle      bool
 	drive        DriveState
 	disc         *Disc
@@ -37,24 +38,26 @@ func NewPlayer(volume int, pick Picker) *Player {
 		pick = rand.IntN
 	}
 	return &Player{
-		status: StatusStopped,
-		volume: min(max(volume, 0), MaxVolume),
-		drive:  DriveNoDisc,
-		played: map[int]bool{},
-		pick:   pick,
+		status:    StatusStopped,
+		volume:    min(max(volume, 0), MaxVolume),
+		volumeMax: MaxVolume,
+		drive:     DriveNoDisc,
+		played:    map[int]bool{},
+		pick:      pick,
 	}
 }
 
 // State returns a copy of the current state.
 func (p *Player) State() State {
 	s := State{
-		Status:   p.status,
-		Track:    p.track,
-		Position: p.position,
-		Volume:   p.volume,
-		Shuffle:  p.shuffle,
-		Drive:    p.drive,
-		Err:      p.err,
+		Status:    p.status,
+		Track:     p.track,
+		Position:  p.position,
+		Volume:    p.volume,
+		VolumeMax: p.volumeMax,
+		Shuffle:   p.shuffle,
+		Drive:     p.drive,
+		Err:       p.err,
 	}
 	if p.disc != nil {
 		s.DiscID = p.disc.ID
@@ -208,16 +211,32 @@ func (p *Player) Seek(pos time.Duration) (Action, error) {
 	return Action{Kind: ActionSeek, Position: pos}, nil
 }
 
-// SetVolume sets the volume level from 0 to MaxVolume.
+// SetVolume sets the volume level from 0 to MaxVolume. A level above the
+// highest allowed one gives the highest allowed one.
 func (p *Player) SetVolume(level int) (Action, error) {
 	if level < 0 || level > MaxVolume {
 		return Action{}, ErrInvalidVolume
 	}
+	level = min(level, p.volumeMax)
 	if level == p.volume {
 		return Action{}, nil
 	}
 	p.volume = level
-	return Action{Kind: ActionSetVolume, Level: level}, nil
+	return Action{Kind: ActionSetVolume, Level: level, Max: p.volumeMax}, nil
+}
+
+// SetVolumeMax sets the highest level that may be set, from 1 to MaxVolume. A
+// louder volume comes down to it.
+func (p *Player) SetVolumeMax(highest int) (Action, error) {
+	if highest < 1 || highest > MaxVolume {
+		return Action{}, ErrInvalidVolumeMax
+	}
+	if highest == p.volumeMax {
+		return Action{}, nil
+	}
+	p.volumeMax = highest
+	p.volume = min(p.volume, highest)
+	return Action{Kind: ActionSetVolume, Level: p.volume, Max: highest}, nil
 }
 
 // SetShuffle turns shuffle on or off. Both start a new shuffle round.

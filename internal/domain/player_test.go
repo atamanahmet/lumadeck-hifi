@@ -328,7 +328,7 @@ func TestSetVolume(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SetVolume(40) error = %v, want nil", err)
 	}
-	check(t, "action", a, Action{Kind: ActionSetVolume, Level: 40})
+	check(t, "action", a, Action{Kind: ActionSetVolume, Level: 40, Max: 100})
 	check(t, "volume", p.State().Volume, 40)
 
 	a, _ = p.SetVolume(40)
@@ -587,4 +587,24 @@ func TestPlayerFailedStopsAndReportsError(t *testing.T) {
 
 	check(t, "status", p.State().Status, StatusStopped)
 	wantErr(t, "state", p.State().Err, ErrPlayerUnavailable)
+}
+
+func TestTheHighestVolumeCannotBePassed(t *testing.T) {
+	p := NewPlayer(80, nil)
+
+	a, err := p.SetVolumeMax(40)
+	if err != nil || a.Kind != ActionSetVolume || a.Level != 40 || a.Max != 40 {
+		t.Fatalf("SetVolumeMax(40) = %+v, %v, want volume 40", a, err)
+	}
+	if _, err := p.SetVolume(90); err != nil {
+		t.Fatalf("SetVolume(90) error = %v, want nil", err)
+	}
+	if got := p.State().Volume; got != 40 {
+		t.Errorf("volume = %d, want 40", got)
+	}
+	for _, bad := range []int{0, 101} {
+		if _, err := p.SetVolumeMax(bad); !errors.Is(err, ErrInvalidVolumeMax) {
+			t.Errorf("SetVolumeMax(%d) = %v, want invalid", bad, err)
+		}
+	}
 }

@@ -40,8 +40,8 @@ func (d drive) Eject(context.Context) error               { return nil }
 
 type store struct{}
 
-func (store) Load() int      { return 60 }
-func (store) Save(int) error { return nil }
+func (store) Load() (int, int)      { return 60, 100 }
+func (store) Save(int, _ int) error { return nil }
 
 func start(t *testing.T, d drive) (socket string) {
 	t.Helper()
@@ -143,3 +143,5 @@ func TestLostDriveIsReportedToTheCommandLine(t *testing.T) {
 		t.Errorf("status: exit %d out %q, want drive lost", code, out)
 	}
 }
+
+func (audio) Renamed(string) {}

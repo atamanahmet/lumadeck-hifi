@@ -1,6 +1,7 @@
 [Unit]
 Description=lumadeck-hifi player service
-After=sound.target
+After=sound.target lumadeck-mpv.service
+Wants=lumadeck-mpv.service
 
 [Service]
 Type=simple

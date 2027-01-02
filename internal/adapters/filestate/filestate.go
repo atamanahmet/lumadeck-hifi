@@ -19,7 +19,8 @@ type Store struct {
 }
 
 type fileData struct {
-	Volume int `json:"volume"`
+	Volume    int `json:"volume"`
+	VolumeMax int `json:"volume_max"`
 }
 
 // New returns a store that uses the file at path.
@@ -27,22 +28,23 @@ func New(path string) *Store {
 	return &Store{path: path}
 }
 
-// Load returns the saved volume, or DefaultVolume when the file is missing or broken.
-func (s *Store) Load() int {
+// Load returns the saved volume and the highest allowed one. A missing or broken
+// value gives DefaultVolume and no limit.
+func (s *Store) Load() (int, int) {
+	d := fileData{Volume: DefaultVolume}
 	b, err := os.ReadFile(s.path)
-	if err != nil {
-		return DefaultVolume
+	if err != nil || json.Unmarshal(b, &d) != nil || d.Volume < 0 || d.Volume > domain.MaxVolume {
+		d.Volume = DefaultVolume
 	}
-	var d fileData
-	if json.Unmarshal(b, &d) != nil || d.Volume < 0 || d.Volume > domain.MaxVolume {
-		return DefaultVolume
+	if d.VolumeMax < 1 || d.VolumeMax > domain.MaxVolume {
+		d.VolumeMax = domain.MaxVolume
 	}
-	return d.Volume
+	return min(d.Volume, d.VolumeMax), d.VolumeMax
 }
 
-// Save writes the volume. The write is atomic: a crash leaves the old file or the new one.
-func (s *Store) Save(level int) error {
-	b, err := json.Marshal(fileData{Volume: level})
+// Save writes both. The write is atomic: a crash leaves the old file or the new one.
+func (s *Store) Save(level, highest int) error {
+	b, err := json.Marshal(fileData{Volume: level, VolumeMax: highest})
 	if err != nil {
 		return err
 	}

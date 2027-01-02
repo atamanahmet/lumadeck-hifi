@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"os"
 	"path/filepath"
@@ -109,6 +110,10 @@ func (f *fakeMPV) timePos(sec float64) {
 	f.send(fmt.Sprintf(`{"event":"property-change","id":2,"name":"time-pos","data":%v}`, sec))
 }
 
+func (f *fakeMPV) duration(sec float64) {
+	f.send(fmt.Sprintf(`{"event":"property-change","id":3,"name":"duration","data":%v}`, sec))
+}
+
 func (f *fakeMPV) commands() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -130,25 +135,13 @@ func (f *fakeMPV) hangUp() {
 	}
 }
 
-type fakeProc struct {
-	once sync.Once
-	done chan struct{}
-}
-
-func (p *fakeProc) Wait() error { <-p.done; return nil }
-func (p *fakeProc) Kill() error { p.exit(); return nil }
-func (p *fakeProc) exit()       { p.once.Do(func() { close(p.done) }) }
-
 type rig struct {
 	t      *testing.T
 	socket string
 	p      *Player
 	mu     sync.Mutex
-	starts [][]string
 	fake   *fakeMPV
-	proc   *fakeProc
 	clock  time.Time
-	failTo error
 }
 
 func newRig(t *testing.T) *rig {
@@ -159,15 +152,9 @@ func newRig(t *testing.T) *rig {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	r := &rig{t: t, socket: filepath.Join(dir, "m.sock"), clock: time.Unix(1000, 0)}
-	cfg := Config{
-		Socket:      r.socket,
-		CDDADevice:  "/dev/disk/by-id/usb-TEST-0:0",
-		AudioDevice: "alsa/test",
-		CacheBytes:  20 << 20,
-		Volume:      70,
-		ConnectWait: 2 * time.Second,
-	}
-	r.p = New(cfg, r.start, func() time.Time {
+	r.fake = newFakeMPV(t, r.socket)
+	cfg := Config{Socket: r.socket, Volume: 70, ConnectWait: 2 * time.Second}
+	r.p = New(cfg, func() time.Time {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		return r.clock
@@ -176,28 +163,10 @@ func newRig(t *testing.T) *rig {
 	return r
 }
 
-func (r *rig) start(args []string) (Process, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.starts = append(r.starts, args)
-	if r.failTo != nil {
-		return nil, r.failTo
-	}
-	r.fake = newFakeMPV(r.t, r.socket)
-	r.proc = &fakeProc{done: make(chan struct{})}
-	return r.proc, nil
-}
-
 func (r *rig) advance(d time.Duration) {
 	r.mu.Lock()
 	r.clock = r.clock.Add(d)
 	r.mu.Unlock()
-}
-
-func (r *rig) startCount() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return len(r.starts)
 }
 
 func ctx(t *testing.T) context.Context {
@@ -258,7 +227,7 @@ func (r *rig) wantNoCommand(prefix string) {
 	}
 }
 
-func TestPlayTrackStartsMpvLoadsTheDiscAndJumpsToTheChapter(t *testing.T) {
+func TestPlayTrackLoadsTheDiscAndJumpsToTheChapter(t *testing.T) {
 	r := newRig(t)
 
 	r.play(3)
@@ -266,9 +235,6 @@ func TestPlayTrackStartsMpvLoadsTheDiscAndJumpsToTheChapter(t *testing.T) {
 	r.wantEvent(app.AudioStarted, 3)
 	r.wantCommand("loadfile cdda://")
 	r.wantCommand("set_property chapter 2")
-	if r.startCount() != 1 {
-		t.Errorf("mpv starts = %d, want 1", r.startCount())
-	}
 }
 
 func TestFirstTrackNeedsNoChapterJump(t *testing.T) {
@@ -280,20 +246,26 @@ func TestFirstTrackNeedsNoChapterJump(t *testing.T) {
 	r.wantNoCommand("set_property chapter")
 }
 
-func TestMpvIsStartedWithTheConfiguredDeviceAndLimits(t *testing.T) {
-	r := newRig(t)
+func TestMpvIsRunWithTheConfiguredDeviceAndLimits(t *testing.T) {
+	cfg := Config{
+		Socket:      "/run/m.sock",
+		CDDADevice:  "/dev/disk/by-id/usb-TEST-0:0",
+		AudioDevice: "alsa/test",
+		CacheBytes:  20 << 20,
+		Volume:      70,
+	}
 
-	r.play(1)
+	args := Args(cfg)
 
-	args := r.starts[0]
 	for _, want := range []string{
 		"--cdda-device=/dev/disk/by-id/usb-TEST-0:0",
 		"--audio-device=alsa/test",
 		"--demuxer-max-bytes=20971520",
-		"--volume=70",
+		"--volume=49.77",
 		"--volume-max=100",
+		"--audio-format=float",
 		"--idle=yes",
-		"--input-ipc-server=" + r.socket,
+		"--input-ipc-server=/run/m.sock",
 	} {
 		if !slices.Contains(args, want) {
 			t.Errorf("args = %v, missing %s", args, want)
@@ -381,7 +353,7 @@ func TestPositionIsReportedOncePerSecond(t *testing.T) {
 	}
 }
 
-func TestLostConnectionIsReportedAndTheNextPlayStartsMpvAgain(t *testing.T) {
+func TestLostConnectionIsReportedAndTheNextPlayConnectsAgain(t *testing.T) {
 	r := newRig(t)
 	r.play(1)
 	r.wantEvent(app.AudioStarted, 1)
@@ -391,19 +363,6 @@ func TestLostConnectionIsReportedAndTheNextPlayStartsMpvAgain(t *testing.T) {
 	r.play(2)
 
 	r.wantEvent(app.AudioStarted, 2)
-	if r.startCount() != 2 {
-		t.Errorf("mpv starts = %d, want 2", r.startCount())
-	}
-}
-
-func TestMpvProcessExitIsReported(t *testing.T) {
-	r := newRig(t)
-	r.play(1)
-	r.wantEvent(app.AudioStarted, 1)
-
-	r.proc.exit()
-
-	r.wantEvent(app.AudioDied, 0)
 }
 
 func TestSilentMpvTimesOut(t *testing.T) {
@@ -421,9 +380,10 @@ func TestSilentMpvTimesOut(t *testing.T) {
 	}
 }
 
-func TestStartFailureReportsPlayerUnavailable(t *testing.T) {
+func TestNoMpvReportsPlayerUnavailable(t *testing.T) {
 	r := newRig(t)
-	r.failTo = errors.New("no such file")
+	r.p.cfg.Socket = r.socket + ".none"
+	r.p.cfg.ConnectWait = 100 * time.Millisecond
 
 	err := r.p.PlayTrack(ctx(t), 1)
 
@@ -432,7 +392,7 @@ func TestStartFailureReportsPlayerUnavailable(t *testing.T) {
 	}
 }
 
-func TestControlCallsDoNotStartMpv(t *testing.T) {
+func TestControlCallsDoNotConnect(t *testing.T) {
 	r := newRig(t)
 
 	for _, err := range []error{
@@ -446,20 +406,44 @@ func TestControlCallsDoNotStartMpv(t *testing.T) {
 		}
 	}
 
-	if r.startCount() != 0 {
-		t.Errorf("mpv starts = %d, want 0", r.startCount())
+	if got := r.fake.commands(); len(got) != 0 {
+		t.Errorf("commands = %v, want none", got)
 	}
 }
 
-func TestVolumeSetBeforeStartIsUsedAtStart(t *testing.T) {
+func TestLowVolumeLevelsStayAudible(t *testing.T) {
+	for level, want := range map[int]float64{0: 0, 1: 10, 50: 31.3, 100: 100} {
+		if got := softVolume(level, domain.DefaultVolumeRange); math.Abs(got-want) > 0.05 {
+			t.Errorf("softVolume(%d) = %v, want %v", level, got, want)
+		}
+	}
+}
+
+func TestTheLowestRangeStillPlaysAboveZero(t *testing.T) {
+	low := domain.VolumeRange{MinDB: -750, MaxDB: 0}
+	if first, second := softVolume(1, low), softVolume(2, low); first <= 0 || second <= first {
+		t.Errorf("softVolume at -750 = %v, %v, want rising values above 0", first, second)
+	}
+}
+
+func TestANewRangeChangesTheVolumeOfARunningMpv(t *testing.T) {
+	r := newRig(t)
+	r.play(1)
+	r.wantEvent(app.AudioStarted, 1)
+	r.p.SetVolume(ctx(t), 100)
+
+	r.p.SetRange(ctx(t), domain.VolumeRange{MinDB: -60, MaxDB: -30})
+
+	r.wantCommand("set_property volume 31.62")
+}
+
+func TestVolumeSetBeforeConnectingIsSentOnConnect(t *testing.T) {
 	r := newRig(t)
 	r.p.SetVolume(ctx(t), 40)
 
 	r.play(1)
 
-	if !slices.Contains(r.starts[0], "--volume=40") {
-		t.Errorf("args = %v, want --volume=40", r.starts[0])
-	}
+	r.wantCommand("set_property volume 24.77")
 }
 
 func TestVolumeIsSentToARunningMpv(t *testing.T) {
@@ -469,32 +453,55 @@ func TestVolumeIsSentToARunningMpv(t *testing.T) {
 
 	r.p.SetVolume(ctx(t), 55)
 
-	r.wantCommand("set_property volume 55")
+	r.wantCommand("set_property volume 35.11")
 }
 
-func TestMpvIsNotStartedOverARegularFileAtTheSocketPath(t *testing.T) {
+func TestCloseStopsWhatPlays(t *testing.T) {
 	r := newRig(t)
-	os.WriteFile(r.socket, []byte("keep me"), 0o600)
+	r.play(1)
+	r.wantEvent(app.AudioStarted, 1)
+	before := len(r.fake.commands())
 
-	err := r.p.PlayTrack(ctx(t), 1)
+	r.p.Close()
 
-	if !errors.Is(err, domain.ErrPlayerUnavailable) {
-		t.Errorf("PlayTrack error = %v, want ErrPlayerUnavailable", err)
+	deadline := time.After(2 * time.Second)
+	for !slices.Contains(r.fake.commands()[before:], "stop") {
+		select {
+		case <-deadline:
+			t.Fatalf("commands after Close = %v, want stop", r.fake.commands()[before:])
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
-	if got, _ := os.ReadFile(r.socket); string(got) != "keep me" {
+	r.wantNoEvent()
+}
+
+func TestPrepareKeepsARegularFileAtTheSocketPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "m.sock")
+	os.WriteFile(path, []byte("keep me"), 0o600)
+
+	_, _, err := Prepare(Config{Socket: path})
+
+	if err == nil {
+		t.Error("Prepare error = nil, want an error")
+	}
+	if got, _ := os.ReadFile(path); string(got) != "keep me" {
 		t.Errorf("file at the socket path = %q, want it untouched", got)
 	}
-	if n := r.startCount(); n != 0 {
-		t.Errorf("mpv starts = %d, want 0", n)
-	}
 }
 
-func TestMpvSocketFolderIsCreatedWhenMissing(t *testing.T) {
-	r := newRig(t)
-	r.socket = filepath.Join(filepath.Dir(r.socket), "new", "m.sock")
-	r.p.cfg.Socket = r.socket
+func TestPrepareCreatesTheSocketFolder(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "new")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	if err := r.p.PlayTrack(ctx(t), 1); err != nil {
-		t.Fatalf("PlayTrack error = %v, want nil", err)
+	_, _, err = Prepare(Config{Binary: exe, Socket: filepath.Join(dir, "m.sock")})
+
+	if err != nil {
+		t.Fatalf("Prepare error = %v, want nil", err)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Errorf("socket folder: %v, want it created", err)
 	}
 }

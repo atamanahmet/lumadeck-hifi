@@ -1,5 +1,6 @@
-// Command lumadeckd is the player service. It owns mpv and the CD drive and
-// serves the protocol of docs/protocol.md on a Unix socket.
+// Command lumadeckd is the player service. It drives mpv and the CD drive and
+// serves the protocol of docs/protocol.md on a Unix socket. "lumadeckd mpv" runs
+// that mpv, with the same config.
 package main
 
 import (
@@ -72,15 +73,26 @@ func run() error {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	store := filestate.New(cfg.StatePath)
 	drv := drive.New(cfg.DriveDevice, nil)
-	audio := mpv.New(mpv.Config{
+	ranges := filestate.NewLoudness(filepath.Join(filepath.Dir(cfg.StatePath), "loudness.json"))
+	level, _ := store.Load()
+	audioConfig := mpv.Config{
 		Binary:      cfg.MPVBinary,
 		Socket:      cfg.MPVSocket,
 		CDDADevice:  drv.Path(),
 		MusicDir:    cfg.MusicDir,
 		AudioDevice: cfg.AudioDevice,
 		CacheBytes:  cfg.CacheBytes,
-		Volume:      store.Load(),
-	}, nil, nil)
+		Volume:      level,
+		Range:       ranges.Load(),
+	}
+	switch flag.Arg(0) {
+	case "":
+	case "mpv":
+		return runMPV(audioConfig)
+	default:
+		return fmt.Errorf("unknown command %q", flag.Arg(0))
+	}
+	audio := mpv.New(audioConfig, nil)
 	changed := make(chan struct{}, 1)
 	opts := []app.Option{app.WithDiscChanges(changed)}
 	if cfg.MetadataLookup {
@@ -103,7 +115,8 @@ func run() error {
 			}
 		}
 	}
-	library := app.NewLibrary(musicfolder.New(cfg.MusicDir, watch, log), app.LibraryConfig{
+	folder := musicfolder.New(cfg.MusicDir, watch, log)
+	library := app.NewLibrary(folder, app.LibraryConfig{
 		Changes: musicChanged,
 		Publish: svc.PublishLibrary,
 	}, time.Now().UnixMilli(), log)
@@ -116,14 +129,16 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	srv := server.New(svc, server.Options{
+	options := server.Options{
 		Name:           "lumadeckd",
 		Version:        version,
 		MaxConnections: cfg.MaxConnections,
 		Library:        library,
 		Playlist:       playlist,
 		Plays:          plays,
-	}, log)
+	}
+	options.Loudness = app.NewLoudness(audio, ranges, log)
+	srv := server.New(svc, options, log)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -167,4 +182,13 @@ func run() error {
 	audio.Close()
 	log.Info("stopped")
 	return err
+}
+
+// runMPV replaces this process with mpv.
+func runMPV(cfg mpv.Config) error {
+	path, args, err := mpv.Prepare(cfg)
+	if err != nil {
+		return err
+	}
+	return syscall.Exec(path, args, os.Environ())
 }

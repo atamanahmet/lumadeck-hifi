@@ -46,8 +46,8 @@ func (f *fakeDrive) Eject(context.Context) error { return nil }
 
 type memStore struct{}
 
-func (memStore) Load() int      { return 80 }
-func (memStore) Save(int) error { return nil }
+func (memStore) Load() (int, int)      { return 80, 100 }
+func (memStore) Save(int, _ int) error { return nil }
 
 type env struct {
 	t     *testing.T
@@ -561,3 +561,5 @@ func TestListenKeepsARegularFileAtTheSocketPath(t *testing.T) {
 		t.Errorf("file at the socket path = %q, want it untouched", got)
 	}
 }
+
+func (fakeAudio) Renamed(string) {}

@@ -56,10 +56,11 @@ type Drive interface {
 	Eject(ctx context.Context) error
 }
 
-// VolumeStore keeps the last volume level between runs.
+// VolumeStore keeps the last volume level and the highest allowed one between
+// runs.
 type VolumeStore interface {
-	Load() int
-	Save(level int) error
+	Load() (level, highest int)
+	Save(level, highest int) error
 }
 
 // PlayCounter knows song lengths and counts plays.

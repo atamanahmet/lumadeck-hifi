@@ -91,7 +91,7 @@ func TestDecodeArgs(t *testing.T) {
 func TestOKReplyMatchesTheDocument(t *testing.T) {
 	track, disc := 3, "d41d"
 	state := StateData{
-		Source: SourceCD, Status: "loading", Track: &track, PositionMS: 0, Volume: 80,
+		Source: SourceCD, Status: "loading", Track: &track, PositionMS: 0, Volume: 80, VolumeMax: 100,
 		Shuffle: false, Drive: "ready", DiscID: &disc,
 	}
 
@@ -100,7 +100,7 @@ func TestOKReplyMatchesTheDocument(t *testing.T) {
 	if err != nil {
 		t.Fatalf("OKReply error = %v", err)
 	}
-	want := `{"v":1,"id":"2","ok":true,"result":{"status":"loading","track":3,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null,"song":null}}` + "\n"
+	want := `{"v":1,"id":"2","ok":true,"result":{"status":"loading","track":3,"position_ms":0,"volume":80,"volume_max":100,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null,"song":null}}` + "\n"
 	if string(b) != want {
 		t.Errorf("reply = %s, want %s", b, want)
 	}
@@ -132,8 +132,8 @@ func TestEventLines(t *testing.T) {
 	}
 
 	code := &ErrorData{Code: CodeDriveLost, Message: "drive lost"}
-	b, _ = EventLine("state", StateData{Source: SourceCD, Status: "stopped", Volume: 80, Drive: "lost", Error: code})
-	want = `{"v":1,"event":"state","data":{"status":"stopped","track":null,"position_ms":0,"volume":80,"shuffle":false,"drive":"lost","disc_id":null,"error":{"code":"drive_lost","message":"drive lost"},"source":"cd","path":null,"song":null}}` + "\n"
+	b, _ = EventLine("state", StateData{Source: SourceCD, Status: "stopped", Volume: 80, VolumeMax: 100, Drive: "lost", Error: code})
+	want = `{"v":1,"event":"state","data":{"status":"stopped","track":null,"position_ms":0,"volume":80,"volume_max":100,"shuffle":false,"drive":"lost","disc_id":null,"error":{"code":"drive_lost","message":"drive lost"},"source":"cd","path":null,"song":null}}` + "\n"
 	if string(b) != want {
 		t.Errorf("state event = %s, want %s", b, want)
 	}

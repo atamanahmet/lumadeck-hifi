@@ -28,6 +28,7 @@ type Backend interface {
 	Next() (domain.State, error)
 	Prev() (domain.State, error)
 	SetVolume(level int) (domain.State, error)
+	SetVolumeMax(highest int) (domain.State, error)
 	Seek(pos time.Duration) (domain.State, error)
 	SetShuffle(on bool) (domain.State, error)
 	Eject() (domain.State, error)
@@ -65,6 +66,7 @@ type Options struct {
 	Library        Library
 	Playlist       Playlist
 	Plays          Plays
+	Loudness       Loudness
 	Name           string
 	Version        string
 	MaxConnections int

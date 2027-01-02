@@ -107,6 +107,23 @@ type VolumeArgs struct {
 	Level *int `json:"level"`
 }
 
+// VolumeMaxArgs are the args of player.volume_max.
+type VolumeMaxArgs struct {
+	Max *int `json:"max"`
+}
+
+// VolumeRangeArgs are the args of player.volume_range. Both are left out to read.
+type VolumeRangeArgs struct {
+	MinDB *int `json:"min_db,omitempty"`
+	MaxDB *int `json:"max_db,omitempty"`
+}
+
+// VolumeRangeData is the result of player.volume_range.
+type VolumeRangeData struct {
+	MinDB int `json:"min_db"`
+	MaxDB int `json:"max_db"`
+}
+
 // ShuffleArgs are the args of player.shuffle.
 type ShuffleArgs struct {
 	Enabled *bool `json:"enabled"`
@@ -140,6 +157,7 @@ type StateData struct {
 	Track      *int       `json:"track"`
 	PositionMS int64      `json:"position_ms"`
 	Volume     int        `json:"volume"`
+	VolumeMax  int        `json:"volume_max"`
 	Shuffle    bool       `json:"shuffle"`
 	Drive      string     `json:"drive"`
 	DiscID     *string    `json:"disc_id"`

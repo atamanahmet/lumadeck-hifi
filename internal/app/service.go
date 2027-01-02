@@ -57,13 +57,18 @@ func New(audio Audio, drive Drive, store VolumeStore, cfg Config, pick domain.Pi
 	if log == nil {
 		log = slog.Default()
 	}
+	level, highest := store.Load()
+	player := domain.NewPlayer(level, pick)
+	if _, err := player.SetVolumeMax(highest); err != nil {
+		log.Warn("highest volume not used", "error", err)
+	}
 	s := &Service{
 		audio:  audio,
 		drive:  drive,
 		store:  store,
 		cfg:    cfg,
 		log:    log,
-		player: domain.NewPlayer(store.Load(), pick),
+		player: player,
 		subs:   map[*Subscription]struct{}{},
 	}
 	for _, opt := range opts {
@@ -229,6 +234,11 @@ func (s *Service) SetVolume(level int) (domain.State, error) {
 	return s.command(func(p *domain.Player) (domain.Action, error) { return p.SetVolume(level) })
 }
 
+// SetVolumeMax sets the highest volume level that may be set.
+func (s *Service) SetVolumeMax(highest int) (domain.State, error) {
+	return s.command(func(p *domain.Player) (domain.Action, error) { return p.SetVolumeMax(highest) })
+}
+
 // SetShuffle turns shuffle on or off.
 func (s *Service) SetShuffle(on bool) (domain.State, error) {
 	return s.command(func(p *domain.Player) (domain.Action, error) {
@@ -328,7 +338,7 @@ func (s *Service) run(a domain.Action) {
 		err = s.audio.Stop(ctx)
 	case domain.ActionSetVolume:
 		err = s.audio.SetVolume(ctx, a.Level)
-		if saveErr := s.store.Save(a.Level); saveErr != nil {
+		if saveErr := s.store.Save(a.Level, a.Max); saveErr != nil {
 			s.log.Warn("volume not saved", "error", saveErr)
 		}
 	case domain.ActionEject:

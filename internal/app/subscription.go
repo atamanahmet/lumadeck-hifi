@@ -82,10 +82,13 @@ func (s *Subscription) signal() {
 	}
 }
 
+// putState drops a position not sent yet, it may belong to the previous song and
+// the state has its own.
 func (s *Subscription) putState(st domain.State) {
 	s.mu.Lock()
 	if s.topics&TopicState != 0 {
 		s.pending.State = &st
+		s.pending.Position = nil
 		s.signal()
 	}
 	s.mu.Unlock()

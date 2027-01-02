@@ -54,6 +54,7 @@ func (f *fakeAudio) Seek(context.Context, time.Duration) error { return nil }
 func (f *fakeAudio) SetVolume(_ context.Context, l int) error {
 	return f.record(fmt.Sprintf("volume %d", l))
 }
+func (f *fakeAudio) Renamed(path string)       { f.record("renamed " + path) }
 func (f *fakeAudio) Events() <-chan AudioEvent { return f.events }
 
 func (f *fakeAudio) log() []string {
@@ -95,8 +96,8 @@ type memStore struct {
 	saved []int
 }
 
-func (m *memStore) Load() int { return m.level }
-func (m *memStore) Save(l int) error {
+func (m *memStore) Load() (int, int) { return m.level, domain.MaxVolume }
+func (m *memStore) Save(l int, _ int) error {
 	m.saved = append(m.saved, l)
 	return nil
 }
@@ -414,6 +415,23 @@ func TestSlowSubscriberKeepsOnlyTheNewestState(t *testing.T) {
 	}
 	if again := sub.Take(); again.State != nil {
 		t.Errorf("second Take = %+v, want nothing", again.State)
+	}
+}
+
+func TestNewStateDropsTheUnsentPositionOfThePreviousSong(t *testing.T) {
+	r := newRig(discOf("a", 3), nil)
+	r.svc.Play(1)
+	r.svc.onAudio(AudioEvent{Kind: AudioStarted, Track: 1})
+	sub := r.svc.Subscribe()
+	r.svc.SetTopics(sub, AllTopics)
+	sub.Take()
+
+	r.svc.onAudio(AudioEvent{Kind: AudioPosition, Position: 50 * time.Second})
+	r.svc.Play(2)
+
+	u := sub.Take()
+	if u.State == nil || u.Position != nil {
+		t.Errorf("update = %+v %+v, want a state and no position", u.State, u.Position)
 	}
 }
 

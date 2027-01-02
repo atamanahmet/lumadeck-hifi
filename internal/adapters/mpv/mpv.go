@@ -1,5 +1,5 @@
-// Package mpv plays CD tracks and music files through an mpv process that this package starts
-// and talks to over mpv's JSON IPC socket.
+// Package mpv plays CD tracks and music files through a running mpv that it talks
+// to over mpv's JSON IPC socket.
 package mpv
 
 import (
@@ -8,9 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -18,16 +18,16 @@ import (
 
 	"github.com/atamanahmet/lumadeck-hifi/internal/app"
 	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
-	"github.com/atamanahmet/lumadeck-hifi/internal/sockfile"
 )
 
 const (
 	observeChapter = 1
 	observeTimePos = 2
 	maxLine        = 1 << 20
+	closeWait      = time.Second
 )
 
-// Config says how to run mpv.
+// Config says where mpv listens and how it is run.
 type Config struct {
 	Binary      string
 	Socket      string
@@ -36,22 +36,13 @@ type Config struct {
 	AudioDevice string
 	CacheBytes  int64
 	Volume      int
+	Range       domain.VolumeRange
 	ConnectWait time.Duration
 }
-
-// Process is a running mpv process.
-type Process interface {
-	Wait() error
-	Kill() error
-}
-
-// Starter starts mpv with the given arguments.
-type Starter func(args []string) (Process, error)
 
 // Player implements app.Audio on top of mpv.
 type Player struct {
 	cfg    Config
-	start  Starter
 	now    func() time.Time
 	events chan app.AudioEvent
 
@@ -60,7 +51,6 @@ type Player struct {
 
 	mu      sync.Mutex
 	conn    net.Conn
-	proc    Process
 	nextID  int
 	pending map[int]chan reply
 	loaded  bool
@@ -68,6 +58,7 @@ type Player struct {
 	chapter int
 	emitted int
 	volume  int
+	rng     domain.VolumeRange
 	lastPos time.Time
 	// file is the music file asked for, empty for the disc.
 	file string
@@ -86,29 +77,23 @@ type message struct {
 	Reason    string          `json:"reason"`
 }
 
-// New returns a player. A nil start runs the real mpv binary. A nil now uses the clock.
-func New(cfg Config, start Starter, now func() time.Time) *Player {
-	if cfg.Binary == "" {
-		cfg.Binary = "mpv"
-	}
+// New returns a player. A nil now uses the clock.
+func New(cfg Config, now func() time.Time) *Player {
 	if cfg.ConnectWait <= 0 {
 		cfg.ConnectWait = 10 * time.Second
-	}
-	if start == nil {
-		start = execStarter(cfg.Binary)
 	}
 	if now == nil {
 		now = time.Now
 	}
 	return &Player{
 		cfg:     cfg,
-		start:   start,
 		now:     now,
 		events:  make(chan app.AudioEvent, 64),
 		pending: map[int]chan reply{},
 		target:  -1,
 		chapter: -1,
 		volume:  cfg.Volume,
+		rng:     rangeOf(cfg),
 	}
 }
 
@@ -117,28 +102,7 @@ func (p *Player) Events() <-chan app.AudioEvent {
 	return p.events
 }
 
-// Args returns the mpv command line for the config and volume.
-func Args(cfg Config, volume int) []string {
-	args := []string{
-		"--idle=yes",
-		"--no-video",
-		"--no-terminal",
-		"--input-ipc-server=" + cfg.Socket,
-		"--cdda-device=" + cfg.CDDADevice,
-		"--cache=yes",
-		"--volume=" + strconv.Itoa(volume),
-		"--volume-max=100",
-	}
-	if cfg.CacheBytes > 0 {
-		args = append(args, "--demuxer-max-bytes="+strconv.FormatInt(cfg.CacheBytes, 10))
-	}
-	if cfg.AudioDevice != "" {
-		args = append(args, "--audio-device="+cfg.AudioDevice)
-	}
-	return args
-}
-
-// PlayTrack plays a track, starting mpv and loading the disc when needed.
+// PlayTrack plays a track, loading the disc when needed.
 func (p *Player) PlayTrack(ctx context.Context, track int) error {
 	if err := p.ensure(ctx); err != nil {
 		return err
@@ -166,7 +130,7 @@ func (p *Player) PlayTrack(ctx context.Context, track int) error {
 	return nil
 }
 
-// PlayFile plays a file of the music folder, starting mpv when needed.
+// PlayFile plays a file of the music folder.
 func (p *Player) PlayFile(ctx context.Context, path string) error {
 	if err := p.ensure(ctx); err != nil {
 		return err
@@ -208,24 +172,63 @@ func (p *Player) Seek(ctx context.Context, pos time.Duration) error {
 	return p.ifConnected(ctx, "seek", pos.Seconds(), "absolute")
 }
 
-// SetVolume sets the volume, now and for the next time mpv is started.
+// softVolume turns a level into mpv's volume so that equal steps sound equal,
+// level 1 at r.MinDB and MaxVolume at r.MaxDB. mpv's volume is cubic, which
+// leaves the low levels silent.
+func softVolume(level int, r domain.VolumeRange) float64 {
+	if level <= 0 {
+		return 0
+	}
+	db := float64(r.MinDB) + float64(r.MaxDB-r.MinDB)*float64(level-1)/(domain.MaxVolume-1)
+	return shortFloat(100 * math.Pow(10, db/60))
+}
+
+// shortFloat keeps four digits of v, however small it is.
+func shortFloat(v float64) float64 {
+	short, err := strconv.ParseFloat(strconv.FormatFloat(v, 'g', 4, 64), 64)
+	if err != nil {
+		return v
+	}
+	return short
+}
+
+// rangeOf is the configured range, or the default when none is set.
+func rangeOf(cfg Config) domain.VolumeRange {
+	if cfg.Range == (domain.VolumeRange{}) {
+		return domain.DefaultVolumeRange
+	}
+	return cfg.Range
+}
+
+// SetVolume sets the volume, now and for the next connection to mpv.
 func (p *Player) SetVolume(ctx context.Context, level int) error {
 	p.mu.Lock()
 	p.volume = level
+	soft := softVolume(level, p.rng)
 	p.mu.Unlock()
-	return p.ifConnected(ctx, "set_property", "volume", level)
+	return p.ifConnected(ctx, "set_property", "volume", soft)
 }
 
-// Close stops mpv. It never waits for the process to exit.
-func (p *Player) Close() {
+// SetRange sets how loud the levels are, now and for the next connection to mpv.
+func (p *Player) SetRange(ctx context.Context, r domain.VolumeRange) error {
 	p.mu.Lock()
-	conn, proc := p.conn, p.proc
+	p.rng = r
+	soft := softVolume(p.volume, r)
+	p.mu.Unlock()
+	return p.ifConnected(ctx, "set_property", "volume", soft)
+}
+
+// Close stops what plays and leaves mpv running.
+func (p *Player) Close() {
+	ctx, cancel := context.WithTimeout(context.Background(), closeWait)
+	defer cancel()
+	p.mu.Lock()
+	conn := p.conn
+	p.conn = nil
 	p.mu.Unlock()
 	if conn != nil {
+		p.write(ctx, conn, map[string]any{"command": []any{"stop"}})
 		conn.Close()
-	}
-	if proc != nil {
-		proc.Kill()
 	}
 }
 
@@ -239,6 +242,8 @@ func (p *Player) ifConnected(ctx context.Context, args ...any) error {
 	return p.request(ctx, args...)
 }
 
+// ensure connects to mpv, waiting while it starts, and leaves it stopped at the
+// saved volume.
 func (p *Player) ensure(ctx context.Context) error {
 	p.startMu.Lock()
 	defer p.startMu.Unlock()
@@ -247,37 +252,25 @@ func (p *Player) ensure(ctx context.Context) error {
 		p.mu.Unlock()
 		return nil
 	}
-	volume := p.volume
+	volume := softVolume(p.volume, p.rng)
 	p.mu.Unlock()
 
-	if err := os.MkdirAll(filepath.Dir(p.cfg.Socket), 0o700); err != nil {
-		return fmt.Errorf("mpv socket folder: %v: %w", err, domain.ErrPlayerUnavailable)
-	}
-	if err := sockfile.RemoveStale(p.cfg.Socket); err != nil {
-		return fmt.Errorf("mpv socket: %v: %w", err, domain.ErrPlayerUnavailable)
-	}
-	proc, err := p.start(Args(p.cfg, volume))
+	conn, err := p.dial(ctx)
 	if err != nil {
-		return fmt.Errorf("start mpv: %w", domain.ErrPlayerUnavailable)
-	}
-	exited := make(chan struct{})
-	go func() {
-		proc.Wait()
-		close(exited)
-		p.processExited(proc)
-	}()
-	conn, err := p.dial(ctx, exited)
-	if err != nil {
-		proc.Kill()
 		return err
 	}
 	p.mu.Lock()
-	p.conn, p.proc = conn, proc
+	p.conn = conn
 	p.loaded, p.target, p.chapter, p.emitted, p.file = false, -1, -1, 0, ""
 	p.mu.Unlock()
 	go p.read(conn)
-	for id, name := range map[int]string{observeChapter: "chapter", observeTimePos: "time-pos"} {
-		if err := p.request(ctx, "observe_property", id, name); err != nil {
+	for _, command := range [][]any{
+		{"stop"},
+		{"set_property", "volume", volume},
+		{"observe_property", observeChapter, "chapter"},
+		{"observe_property", observeTimePos, "time-pos"},
+	} {
+		if err := p.request(ctx, command...); err != nil {
 			conn.Close()
 			return err
 		}
@@ -285,7 +278,7 @@ func (p *Player) ensure(ctx context.Context) error {
 	return nil
 }
 
-func (p *Player) dial(ctx context.Context, exited <-chan struct{}) (net.Conn, error) {
+func (p *Player) dial(ctx context.Context) (net.Conn, error) {
 	deadline := time.Now().Add(p.cfg.ConnectWait)
 	for {
 		conn, err := net.DialTimeout("unix", p.cfg.Socket, 200*time.Millisecond)
@@ -293,8 +286,6 @@ func (p *Player) dial(ctx context.Context, exited <-chan struct{}) (net.Conn, er
 			return conn, nil
 		}
 		select {
-		case <-exited:
-			return nil, fmt.Errorf("mpv exited: %w", domain.ErrPlayerUnavailable)
 		case <-ctx.Done():
 			return nil, fmt.Errorf("waiting for mpv: %w", domain.ErrPlayerUnavailable)
 		case <-time.After(50 * time.Millisecond):
@@ -302,16 +293,6 @@ func (p *Player) dial(ctx context.Context, exited <-chan struct{}) (net.Conn, er
 		if time.Now().After(deadline) {
 			return nil, fmt.Errorf("mpv socket not ready: %w", domain.ErrPlayerUnavailable)
 		}
-	}
-}
-
-func (p *Player) processExited(proc Process) {
-	p.mu.Lock()
-	conn := p.conn
-	own := p.proc == proc
-	p.mu.Unlock()
-	if own && conn != nil {
-		conn.Close()
 	}
 }
 
@@ -405,8 +386,7 @@ func (p *Player) disconnected(conn net.Conn) {
 		p.mu.Unlock()
 		return
 	}
-	proc := p.proc
-	p.conn, p.proc = nil, nil
+	p.conn = nil
 	p.loaded, p.target, p.chapter, p.emitted = false, -1, -1, 0
 	for _, ch := range p.pending {
 		select {
@@ -416,9 +396,6 @@ func (p *Player) disconnected(conn net.Conn) {
 	}
 	p.mu.Unlock()
 	conn.Close()
-	if proc != nil {
-		proc.Kill()
-	}
 	p.events <- app.AudioEvent{Kind: app.AudioDied}
 }
 
@@ -530,20 +507,5 @@ func (p *Player) onTimePos(data json.RawMessage) {
 	select {
 	case p.events <- app.AudioEvent{Kind: app.AudioPosition, Position: time.Duration(*sec * float64(time.Second))}:
 	default:
-	}
-}
-
-type execProcess struct{ cmd *exec.Cmd }
-
-func (e *execProcess) Wait() error { return e.cmd.Wait() }
-func (e *execProcess) Kill() error { return e.cmd.Process.Kill() }
-
-func execStarter(binary string) Starter {
-	return func(args []string) (Process, error) {
-		cmd := exec.Command(binary, args...)
-		if err := cmd.Start(); err != nil {
-			return nil, err
-		}
-		return &execProcess{cmd: cmd}, nil
 	}
 }

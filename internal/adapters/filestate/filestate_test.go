@@ -9,7 +9,7 @@ import (
 func TestLoadGivesTheDefaultWhenTheFileIsMissing(t *testing.T) {
 	s := New(filepath.Join(t.TempDir(), "state.json"))
 
-	if got := s.Load(); got != DefaultVolume {
+	if got, _ := s.Load(); got != DefaultVolume {
 		t.Errorf("Load() = %d, want %d", got, DefaultVolume)
 	}
 }
@@ -17,11 +17,11 @@ func TestLoadGivesTheDefaultWhenTheFileIsMissing(t *testing.T) {
 func TestSaveThenLoadKeepsTheVolume(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sub", "state.json")
 
-	if err := New(path).Save(35); err != nil {
+	if err := New(path).Save(35, 100); err != nil {
 		t.Fatalf("Save error = %v, want nil", err)
 	}
 
-	if got := New(path).Load(); got != 35 {
+	if got, _ := New(path).Load(); got != 35 {
 		t.Errorf("Load() = %d, want 35", got)
 	}
 }
@@ -31,10 +31,10 @@ func TestSaveReplacesAnOlderValueAndLeavesNoTempFiles(t *testing.T) {
 	path := filepath.Join(dir, "state.json")
 	s := New(path)
 
-	s.Save(10)
-	s.Save(20)
+	s.Save(10, 100)
+	s.Save(20, 100)
 
-	if got := s.Load(); got != 20 {
+	if got, _ := s.Load(); got != 20 {
 		t.Errorf("Load() = %d, want 20", got)
 	}
 	entries, _ := os.ReadDir(dir)
@@ -48,7 +48,7 @@ func TestLoadGivesTheDefaultForBrokenOrOutOfRangeContent(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "state.json")
 		os.WriteFile(path, []byte(content), 0o644)
 
-		if got := New(path).Load(); got != DefaultVolume {
+		if got, _ := New(path).Load(); got != DefaultVolume {
 			t.Errorf("Load() for %q = %d, want %d", content, got, DefaultVolume)
 		}
 	}
@@ -56,9 +56,18 @@ func TestLoadGivesTheDefaultForBrokenOrOutOfRangeContent(t *testing.T) {
 
 func TestZeroVolumeIsKept(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
-	New(path).Save(0)
+	New(path).Save(0, 100)
 
-	if got := New(path).Load(); got != 0 {
+	if got, _ := New(path).Load(); got != 0 {
 		t.Errorf("Load() = %d, want 0", got)
+	}
+}
+
+func TestTheSavedVolumeNeverComesBackAboveTheHighest(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	os.WriteFile(path, []byte(`{"volume":90,"volume_max":40}`), 0o644)
+
+	if level, highest := New(path).Load(); level != 40 || highest != 40 {
+		t.Errorf("Load() = %d, %d, want 40, 40", level, highest)
 	}
 }

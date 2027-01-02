@@ -1,0 +1,11 @@
+[Unit]
+Description=lumadeck sound player (mpv)
+After=sound.target
+PartOf=lumadeckd.service
+
+[Service]
+Type=simple
+ExecStart=%h/lumadeckd mpv
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
