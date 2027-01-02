@@ -25,6 +25,7 @@ import (
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/udev"
 	"github.com/atamanahmet/lumadeck-hifi/internal/app"
 	"github.com/atamanahmet/lumadeck-hifi/internal/config"
+	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
 	"github.com/atamanahmet/lumadeck-hifi/internal/server"
 )
 
@@ -123,7 +124,7 @@ func run() error {
 
 	plays := app.NewPlays(filestate.NewPlays(filepath.Join(filepath.Dir(cfg.StatePath), "plays.json")), svc.PublishPlayed, log)
 	svc.CountPlays(songCounter{Library: library, Plays: plays})
-	playlist := app.NewPlaylist(m3u.New(filepath.Join(cfg.MusicDir, "Saved.m3u")), time.Now().UnixMilli(), svc.PublishPlaylist, log)
+	playlist := app.NewPlaylist(m3u.New(filepath.Join(cfg.MusicDir, domain.PlaylistFile)), time.Now().UnixMilli(), svc.PublishPlaylist, log)
 
 	ln, err := server.Listen(cfg.SocketPath)
 	if err != nil {

@@ -89,6 +89,14 @@ func (s *Server) execute(req protocol.Request, sub *app.Subscription) (any, func
 		return s.playFiles(req)
 	case "library.delete":
 		return s.deleteFiles(req)
+	case "library.rename":
+		return s.renameFile(req)
+	case "library.files":
+		return s.files(req)
+	case "library.move":
+		return s.moveFiles(req)
+	case "library.mkdir":
+		return s.makeFolder(req)
 	case "playlist.get", "playlist.add", "playlist.remove":
 		return s.playlist(req)
 	}
@@ -229,6 +237,8 @@ func codeOf(err error) string {
 		return protocol.CodeNoCover
 	case errors.Is(err, domain.ErrNoSuchFile):
 		return protocol.CodeNoSuchFile
+	case errors.Is(err, domain.ErrNameTaken):
+		return protocol.CodeNameTaken
 	case errors.Is(err, domain.ErrNotSeekable):
 		return protocol.CodeNotSeekable
 	case errors.Is(err, domain.ErrPlaylistFull):
@@ -251,6 +261,9 @@ func (s *Server) stateData(st domain.State) protocol.StateData {
 	if st.Path != "" {
 		d.Source = protocol.SourceFiles
 		d.Song = s.songRef(st.Path)
+		if d.Song != nil && d.Song.LengthMS == nil {
+			d.Song.LengthMS = optional(st.Length.Milliseconds())
+		}
 	}
 	if st.Track > 0 {
 		d.Track = &st.Track

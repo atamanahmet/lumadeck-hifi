@@ -49,11 +49,15 @@ func equal(t *testing.T, got []string, want ...string) {
 	}
 }
 
-func TestScanListsOnlyVisibleFlacFiles(t *testing.T) {
+func TestScanListsOnlyVisibleSongFiles(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "Album/01 One.FLAC", header)
 	write(t, root, "loose.flac", header)
-	write(t, root, "song.mp3", header)
+	write(t, root, "song.mp3", []byte("no tags read"))
+	write(t, root, "tone.WAV", []byte("no tags read"))
+	write(t, root, "voice.Opus", []byte("no tags read"))
+	write(t, root, "notes.pdf", []byte("not a song"))
+	write(t, root, "notes.txt", header)
 	write(t, root, ".hidden.flac", header)
 	write(t, root, ".trash/old.flac", header)
 	write(t, root, "broken.flac", []byte("not audio"))
@@ -64,7 +68,7 @@ func TestScanListsOnlyVisibleFlacFiles(t *testing.T) {
 	var dirs []string
 	f := New(root, func(d string) { dirs = append(dirs, filepath.Base(d)) }, slog.Default())
 
-	equal(t, paths(t, f), "Album/01 One.FLAC 01 One", "loose.flac loose")
+	equal(t, paths(t, f), "Album/01 One.FLAC 01 One", "loose.flac loose", "song.mp3 song", "tone.WAV tone", "voice.Opus voice")
 	equal(t, dirs, filepath.Base(root), "Album")
 }
 

@@ -201,6 +201,11 @@ func (s *Service) Forget(paths []string) {
 	s.command(func(p *domain.Player) (domain.Action, error) { return p.Forget(paths), nil })
 }
 
+// Rename gives queued files the new path of a renamed folder.
+func (s *Service) Rename(from, to string) {
+	s.command(func(p *domain.Player) (domain.Action, error) { return p.Rename(from, to), nil })
+}
+
 // Pause pauses playback.
 func (s *Service) Pause() (domain.State, error) {
 	return s.command(func(p *domain.Player) (domain.Action, error) { return p.Pause() })
@@ -330,6 +335,8 @@ func (s *Service) run(a domain.Action) {
 		err = s.audio.PlayTrack(ctx, a.Track)
 	case domain.ActionPlayFile:
 		err = s.audio.PlayFile(ctx, a.Path)
+	case domain.ActionRenameFile:
+		s.audio.Renamed(a.Path)
 	case domain.ActionPause:
 		err = s.audio.Pause(ctx)
 	case domain.ActionResume:
@@ -437,6 +444,10 @@ func (s *Service) onAudio(e AudioEvent) {
 		}
 	case AudioTrackChanged:
 		s.handle(domain.TrackChanged{Track: e.Track}, false)
+	case AudioLength:
+		if st.Path == e.Path {
+			s.handle(domain.LengthKnown{Length: e.Length}, false)
+		}
 	case AudioPosition:
 		s.onPosition(e.Position)
 		if st.Path != "" && st.Status == domain.StatusPlaying {

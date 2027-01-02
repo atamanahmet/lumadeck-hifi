@@ -66,6 +66,24 @@ func (p *Plays) Forget(removed []string) {
 	}
 }
 
+// Rename keeps the counts of the songs of a renamed folder.
+func (p *Plays) Rename(from, to string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	moved := map[string]int{}
+	for path, n := range p.counts {
+		if next := domain.Renamed(path, from, to); next != path {
+			moved[next] = n
+			delete(p.counts, path)
+		}
+	}
+	if len(moved) == 0 {
+		return
+	}
+	maps.Copy(p.counts, moved)
+	p.save()
+}
+
 func (p *Plays) save() {
 	if p.readOnly {
 		return

@@ -104,6 +104,13 @@ func pathArgs(params []string) (any, error) {
 	return protocol.PathsArgs{Paths: paths}, err
 }
 
+func renameArgs(params []string) (any, error) {
+	if len(params) != 2 {
+		return nil, errors.New("give the folder and its new name")
+	}
+	return protocol.RenameArgs{Path: params[0], Name: params[1]}, nil
+}
+
 func playFilesArgs(params []string) (any, error) {
 	paths, err := pathList(params)
 	return protocol.PlayFilesArgs{Paths: paths}, err

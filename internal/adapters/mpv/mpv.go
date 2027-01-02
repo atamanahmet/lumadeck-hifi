@@ -23,6 +23,7 @@ import (
 const (
 	observeChapter = 1
 	observeTimePos = 2
+	observeLength  = 3
 	maxLine        = 1 << 20
 	closeWait      = time.Second
 )
@@ -143,6 +144,16 @@ func (p *Player) PlayFile(ctx context.Context, path string) error {
 	p.lastPos = time.Time{}
 	p.mu.Unlock()
 	return p.request(ctx, "loadfile", filepath.Join(p.cfg.MusicDir, filepath.FromSlash(path)))
+}
+
+// Renamed changes the path reported for the file that plays. mpv keeps the file
+// open, so nothing is loaded again.
+func (p *Player) Renamed(path string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.file != "" {
+		p.file = path
+	}
 }
 
 // Pause pauses playback.
@@ -269,6 +280,7 @@ func (p *Player) ensure(ctx context.Context) error {
 		{"set_property", "volume", volume},
 		{"observe_property", observeChapter, "chapter"},
 		{"observe_property", observeTimePos, "time-pos"},
+		{"observe_property", observeLength, "duration"},
 	} {
 		if err := p.request(ctx, command...); err != nil {
 			conn.Close()
@@ -411,6 +423,8 @@ func (p *Player) onEvent(m message) {
 			p.onChapter(m.Data)
 		case "time-pos":
 			p.onTimePos(m.Data)
+		case "duration":
+			p.onLength(m.Data)
 		}
 	}
 }
@@ -489,6 +503,19 @@ func (p *Player) markStarted(track int) {
 	p.emitted = track
 	p.mu.Unlock()
 	p.events <- app.AudioEvent{Kind: app.AudioStarted, Track: track}
+}
+
+func (p *Player) onLength(data json.RawMessage) {
+	var sec *float64
+	if json.Unmarshal(data, &sec) != nil || sec == nil || *sec <= 0 {
+		return
+	}
+	p.mu.Lock()
+	file := p.file
+	p.mu.Unlock()
+	if file != "" {
+		p.events <- app.AudioEvent{Kind: app.AudioLength, Path: file, Length: time.Duration(*sec * float64(time.Second))}
+	}
 }
 
 func (p *Player) onTimePos(data json.RawMessage) {

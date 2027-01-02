@@ -90,6 +90,9 @@ type State struct {
 	Err       error
 	// Path is the file that plays. It is empty when the source is the disc.
 	Path string
+	// Length is how long that file is, as the audio player reads it. Zero is
+	// not known.
+	Length time.Duration
 }
 
 var (
@@ -104,6 +107,7 @@ var (
 	ErrNoCover           = errors.New("no cover for this disc")
 	ErrNoRelease         = errors.New("no such release to choose")
 	ErrNoSuchFile        = errors.New("no such file")
+	ErrNameTaken         = errors.New("that name is taken")
 	ErrPlaylistFull      = errors.New("the playlist is full")
 	ErrNotSeekable       = errors.New("only a playing or paused file can seek")
 )
@@ -122,10 +126,11 @@ const (
 	ActionEject
 	ActionPlayFile
 	ActionSeek
+	ActionRenameFile
 )
 
 // Action is the work for an adapter. Track is used by ActionPlayTrack.
-// Path is used by ActionPlayFile. Level is used by ActionSetVolume. ActionEject means stop the player, then eject.
+// Path is used by ActionPlayFile and ActionRenameFile. Level is used by ActionSetVolume. ActionEject means stop the player, then eject.
 // Position is used by ActionSeek.
 type Action struct {
 	Kind  ActionKind
@@ -156,6 +161,9 @@ type TrackChanged struct{ Track int }
 // PositionChanged reports the playing position.
 type PositionChanged struct{ Position time.Duration }
 
+// LengthKnown reports how long the current file is.
+type LengthKnown struct{ Length time.Duration }
+
 // PlaybackEnded reports that the disc or the current file finished.
 type PlaybackEnded struct{}
 
@@ -170,6 +178,17 @@ func (DriveStateChanged) event() {}
 func (TrackLoaded) event()       {}
 func (TrackChanged) event()      {}
 func (PositionChanged) event()   {}
+func (LengthKnown) event()       {}
 func (PlaybackEnded) event()     {}
 func (PlayerFailed) event()      {}
 func (FileFailed) event()        {}
+
+// PlaylistFile is the file in the music folder that keeps the playlist.
+const PlaylistFile = "Saved.m3u"
+
+// FileEntry is one file or folder inside a folder of the music folder.
+type FileEntry struct {
+	Name string
+	Dir  bool
+	Size int64
+}

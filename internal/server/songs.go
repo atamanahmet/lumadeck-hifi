@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"fmt"
+	"path"
 
 	"github.com/atamanahmet/lumadeck-hifi/internal/app"
 	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
@@ -107,6 +108,39 @@ func (s *Server) deleteFiles(req protocol.Request) (any, func(), *protocol.Error
 		s.opt.Plays.Forget(args.Paths)
 	}
 	return struct{}{}, nil, nil
+}
+
+func (s *Server) renameFile(req protocol.Request) (any, func(), *protocol.Error) {
+	var args protocol.RenameArgs
+	if perr := protocol.DecodeArgs(req.Args, &args); perr != nil {
+		return nil, nil, perr
+	}
+	if args.Path == "" || !domain.ValidName(args.Name) {
+		return nil, nil, &protocol.Error{Code: protocol.CodeInvalidArgs, Message: "a path and a new name are needed"}
+	}
+	if s.opt.Library == nil {
+		return nil, nil, fail(domain.ErrNoSuchFile)
+	}
+	to := path.Join(path.Dir(args.Path), args.Name)
+	if err := s.opt.Library.Rename(args.Path, to); err != nil {
+		if codeOf(err) == protocol.CodeInternal {
+			s.log.Warn("rename failed", "error", err)
+		}
+		return nil, nil, fail(err)
+	}
+	s.renamed(args.Path, to)
+	return struct{}{}, nil, nil
+}
+
+// renamed gives the play counts, the queue and the playlist a new path.
+func (s *Server) renamed(from, to string) {
+	if s.opt.Plays != nil {
+		s.opt.Plays.Rename(from, to)
+	}
+	s.be.Rename(from, to)
+	if s.opt.Playlist != nil {
+		s.opt.Playlist.Rename(from, to)
+	}
 }
 
 // playlist handles playlist.get, playlist.add and playlist.remove.

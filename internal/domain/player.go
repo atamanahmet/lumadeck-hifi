@@ -15,6 +15,7 @@ type Player struct {
 	status       Status
 	track        int
 	position     time.Duration
+	length       time.Duration
 	volume       int
 	volumeMax    int
 	shuffle      bool
@@ -53,6 +54,7 @@ func (p *Player) State() State {
 		Status:    p.status,
 		Track:     p.track,
 		Position:  p.position,
+		Length:    p.length,
 		Volume:    p.volume,
 		VolumeMax: p.volumeMax,
 		Shuffle:   p.shuffle,
@@ -152,6 +154,21 @@ func (p *Player) Forget(removed []string) Action {
 		p.record(track)
 	}
 	return Action{}
+}
+
+// Rename gives queued files the new path of a renamed folder. Playback goes on.
+func (p *Player) Rename(from, to string) Action {
+	if p.queue == nil {
+		return Action{}
+	}
+	current := p.queue[p.track-1]
+	for i, path := range p.queue {
+		p.queue[i] = Renamed(path, from, to)
+	}
+	if p.queue[p.track-1] == current || p.status == StatusStopped {
+		return Action{}
+	}
+	return Action{Kind: ActionRenameFile, Path: p.queue[p.track-1]}
 }
 
 // Pause pauses at once, or after loading when a track is loading.
@@ -280,6 +297,10 @@ func (p *Player) Apply(e Event) Action {
 		if p.status == StatusPlaying || p.status == StatusPaused {
 			p.position = e.Position
 		}
+	case LengthKnown:
+		if p.queue != nil {
+			p.length = e.Length
+		}
 	case PlaybackEnded:
 		return p.ended()
 	case FileFailed:
@@ -361,6 +382,7 @@ func (p *Player) begin(track int) (Action, error) {
 	p.status = StatusLoading
 	p.track = track
 	p.position = 0
+	p.length = 0
 	p.err = nil
 	p.pausePending = false
 	p.counted = false
@@ -434,6 +456,7 @@ func (p *Player) markStopped() {
 	p.status = StatusStopped
 	p.track = 0
 	p.position = 0
+	p.length = 0
 	p.pausePending = false
 	if p.queue != nil {
 		p.queue = nil

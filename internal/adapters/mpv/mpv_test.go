@@ -307,6 +307,24 @@ func TestPlayingTheSameTrackAgainReportsStartedAgain(t *testing.T) {
 	r.wantEvent(app.AudioStarted, 2)
 }
 
+func TestLengthOfAFileIsReportedWithItsPath(t *testing.T) {
+	r := newRig(t)
+	if err := r.p.PlayFile(ctx(t), "a.mp3"); err != nil {
+		t.Fatalf("PlayFile error = %v, want nil", err)
+	}
+
+	r.fake.duration(90.5)
+
+	for {
+		if e := r.next(); e.Kind == app.AudioLength {
+			if e.Path != "a.mp3" || e.Length != 90500*time.Millisecond {
+				t.Errorf("event = %+v, want a.mp3 of 1m30.5s", e)
+			}
+			return
+		}
+	}
+}
+
 func TestChapterChangeByMpvIsReportedAsTrackChange(t *testing.T) {
 	r := newRig(t)
 	r.play(1)

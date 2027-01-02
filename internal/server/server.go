@@ -23,6 +23,7 @@ type Backend interface {
 	Play(track int) (domain.State, error)
 	PlayFiles(paths []string, index int) (domain.State, error)
 	Forget(paths []string)
+	Rename(from, to string)
 	Pause() (domain.State, error)
 	Stop() (domain.State, error)
 	Next() (domain.State, error)
@@ -45,6 +46,10 @@ type Library interface {
 	Has(paths []string) bool
 	Song(path string) (domain.Song, bool)
 	Delete(paths []string) error
+	Rename(from, to string) error
+	Move(paths []string, to string) ([][2]string, error)
+	Files(folder string) ([]domain.FileEntry, error)
+	Mkdir(path string) error
 }
 
 // Playlist is the list of preferred songs.
@@ -53,12 +58,14 @@ type Playlist interface {
 	Add(paths []string) ([]string, error)
 	Remove(paths []string) ([]string, error)
 	Forget(removed []string)
+	Rename(from, to string)
 }
 
 // Plays knows how often songs were played.
 type Plays interface {
 	Of(path string) int
 	Forget(removed []string)
+	Rename(from, to string)
 }
 
 // Options sets the server limits.

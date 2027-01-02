@@ -25,6 +25,8 @@ const (
 	AudioFailed
 	// AudioDied means the audio player process or its connection is gone.
 	AudioDied
+	// AudioLength carries how long the file is. Path and Length are set.
+	AudioLength
 )
 
 // AudioEvent is one report from the audio player.
@@ -32,6 +34,7 @@ type AudioEvent struct {
 	Kind     AudioEventKind
 	Track    int
 	Position time.Duration
+	Length   time.Duration
 	// Path is set when the report is about a file.
 	Path string
 }
@@ -44,6 +47,8 @@ type Audio interface {
 	Pause(ctx context.Context) error
 	Resume(ctx context.Context) error
 	Stop(ctx context.Context) error
+	// Renamed gives the file that plays its new path, for later events.
+	Renamed(path string)
 	Seek(ctx context.Context, pos time.Duration) error
 	SetVolume(ctx context.Context, level int) error
 	Events() <-chan AudioEvent

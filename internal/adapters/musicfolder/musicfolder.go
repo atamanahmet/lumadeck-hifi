@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/flac"
+	"github.com/atamanahmet/lumadeck-hifi/internal/adapters/mp3"
 	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
 )
 
@@ -72,7 +73,7 @@ func (f *Folder) Scan(ctx context.Context) ([]domain.Song, error) {
 			}
 			return nil
 		}
-		if hidden || !d.Type().IsRegular() || !strings.EqualFold(filepath.Ext(d.Name()), ".flac") {
+		if hidden || !d.Type().IsRegular() || !isSong(d.Name()) {
 			return nil
 		}
 		rel, err := filepath.Rel(root, full)
@@ -112,13 +113,7 @@ func (f *Folder) entry(full, rel string, d fs.DirEntry) (entry, bool) {
 		return e, true
 	}
 	e := entry{size: fi.Size(), changed: fi.ModTime()}
-	file, err := os.Open(full)
-	if err != nil {
-		f.log.Warn("music not listed", "path", full, "error", err)
-		return entry{}, false
-	}
-	defer file.Close()
-	info, err := flac.Read(file)
+	read, err := readSong(full)
 	if errors.Is(err, flac.ErrFormat) {
 		f.log.Warn("music not listed", "path", full, "error", err)
 		return e, true
@@ -127,31 +122,62 @@ func (f *Folder) entry(full, rel string, d fs.DirEntry) (entry, bool) {
 		f.log.Warn("music not listed", "path", full, "error", err)
 		return entry{}, false
 	}
-	e.song, e.valid = song(rel, birthTime(full, fi.ModTime()), info), true
+	e.song, e.valid = song(rel, birthTime(full, fi.ModTime()), read), true
 	return e, true
 }
 
-func song(rel string, added time.Time, info flac.Info) domain.Song {
-	title := info.Title
-	if title == "" {
-		name := filepath.Base(rel)
-		title = strings.TrimSuffix(name, filepath.Ext(name))
+// isSong reports whether name has the ending of a playable file.
+func isSong(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".flac", ".mp3", ".wav", ".ogg", ".opus", ".m4a", ".aac":
+		return true
 	}
+	return false
+}
+
+// readSong returns what a FLAC or MP3 file says about itself. Other song files
+// have no tags read, so they give an empty song.
+func readSong(full string) (domain.Song, error) {
+	file, err := os.Open(full)
+	if err != nil {
+		return domain.Song{}, err
+	}
+	defer file.Close()
+	switch strings.ToLower(filepath.Ext(full)) {
+	case ".flac":
+		info, err := flac.Read(file)
+		return flacSong(info), err
+	case ".mp3":
+		return mp3.Read(file)
+	}
+	return domain.Song{}, nil
+}
+
+func flacSong(info flac.Info) domain.Song {
 	var year int
 	if len(info.Date) >= 4 {
 		year = leadingNumber(info.Date[:4])
 	}
 	return domain.Song{
-		Path:   rel,
-		Title:  title,
+		Title:  info.Title,
 		Artist: info.Artist,
 		Album:  info.Album,
 		Genres: info.Genres,
 		Year:   year,
 		Number: leadingNumber(info.TrackNumber),
 		Length: info.Length,
-		Added:  added,
 	}
+}
+
+// song completes what was read with the path, the time and a title from the
+// file name when there is none.
+func song(rel string, added time.Time, read domain.Song) domain.Song {
+	if read.Title == "" {
+		name := filepath.Base(rel)
+		read.Title = strings.TrimSuffix(name, filepath.Ext(name))
+	}
+	read.Path, read.Added = rel, added
+	return read
 }
 
 // leadingNumber returns the digits at the start of s as a number, or 0.

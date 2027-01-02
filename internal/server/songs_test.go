@@ -17,6 +17,11 @@ type fixedLibrary []domain.Song
 func (l fixedLibrary) Songs() ([]domain.Song, int64) { return l, 7 }
 func (l fixedLibrary) Has([]string) bool             { return true }
 func (l fixedLibrary) Delete([]string) error         { return nil }
+func (l fixedLibrary) Rename(string, string) error   { return nil }
+func (l fixedLibrary) Mkdir(string) error            { return nil }
+
+func (l fixedLibrary) Move([]string, string) ([][2]string, error) { return nil, nil }
+func (l fixedLibrary) Files(string) ([]domain.FileEntry, error)   { return nil, nil }
 
 func (l fixedLibrary) Song(path string) (domain.Song, bool) {
 	for _, s := range l {

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 	"time"
@@ -11,7 +12,12 @@ import (
 
 type scriptedSource struct{ scans chan []domain.Song }
 
-func (scriptedSource) Delete([]string) error { return nil }
+func (scriptedSource) Delete([]string) error       { return nil }
+func (scriptedSource) Rename(string, string) error { return nil }
+func (scriptedSource) Mkdir(string) error          { return nil }
+
+func (scriptedSource) CanRename(string, string) error           { return nil }
+func (scriptedSource) Files(string) ([]domain.FileEntry, error) { return nil, nil }
 
 func (s scriptedSource) Scan(ctx context.Context) ([]domain.Song, error) {
 	select {
@@ -61,5 +67,34 @@ func TestLibraryRaisesTheRevisionOnlyWhenTheSongsChange(t *testing.T) {
 	want(102)
 	if songs, revision := l.Songs(); revision != 102 || songs[0].Genres[0] != "Metal" {
 		t.Errorf("Songs = %+v, %d, want the Metal song at 102", songs, revision)
+	}
+}
+
+type takenSource struct {
+	scriptedSource
+	taken   string
+	renamed *[]string
+}
+
+func (s takenSource) CanRename(_, to string) error {
+	if to == s.taken {
+		return domain.ErrNameTaken
+	}
+	return nil
+}
+
+func (s takenSource) Rename(_, to string) error {
+	*s.renamed = append(*s.renamed, to)
+	return nil
+}
+
+func TestMoveMovesNothingWhenOneTargetIsTaken(t *testing.T) {
+	var renamed []string
+	l := NewLibrary(takenSource{taken: "B/2.flac", renamed: &renamed}, LibraryConfig{}, 1, slog.Default())
+
+	moved, err := l.Move([]string{"A/1.flac", "A/2.flac"}, "B")
+
+	if !errors.Is(err, domain.ErrNameTaken) || len(moved) != 0 || len(renamed) != 0 {
+		t.Errorf("Move = %v, %v, renamed %v, want name taken and nothing moved", moved, err, renamed)
 	}
 }

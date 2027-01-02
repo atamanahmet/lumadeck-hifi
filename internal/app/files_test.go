@@ -47,3 +47,16 @@ func TestSeekPublishesTheNewPositionAtOnce(t *testing.T) {
 		t.Errorf("position = %+v, want a.flac at 42s", u.Position)
 	}
 }
+
+func TestRenameKeepsTheQueuePlayingUnderTheNewPath(t *testing.T) {
+	r := newRig(domain.Disc{}, domain.ErrNoDisc)
+	if _, err := r.svc.PlayFiles([]string{"Old/1.flac", "Old/2.flac"}, 0); err != nil {
+		t.Fatalf("PlayFiles error = %v, want nil", err)
+	}
+	r.svc.onAudio(AudioEvent{Kind: AudioStarted, Path: "Old/1.flac"})
+
+	r.svc.Rename("Old", "New")
+	r.svc.onAudio(AudioEvent{Kind: AudioEnded, Path: "New/1.flac"})
+
+	wantCalls(t, r.audio, "file Old/1.flac", "renamed New/1.flac", "file New/2.flac")
+}

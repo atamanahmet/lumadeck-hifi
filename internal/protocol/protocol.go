@@ -23,6 +23,7 @@ const (
 	CodePlayerUnavailable  = "player_unavailable"
 	CodeNoCover            = "no_cover"
 	CodeNoSuchFile         = "no_such_file"
+	CodeNameTaken          = "name_taken"
 	CodePlaylistFull       = "playlist_full"
 	CodeNotSeekable        = "not_seekable"
 	CodeInternal           = "internal"
@@ -292,6 +293,42 @@ const (
 // PathsArgs are the args of library.delete, playlist.add and playlist.remove.
 type PathsArgs struct {
 	Paths []string `json:"paths"`
+}
+
+// RenameArgs are the args of library.rename. Name is the new last part of Path.
+type RenameArgs struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+}
+
+// FilesArgs are the args of library.files.
+type FilesArgs struct {
+	Folder string `json:"folder"`
+	Offset int    `json:"offset"`
+}
+
+// FilesData is the result of library.files. Entries are FileData.
+type FilesData struct {
+	Entries []json.RawMessage `json:"entries"`
+	Total   int               `json:"total"`
+}
+
+// FileData is one file or folder. Size is 0 for a folder.
+type FileData struct {
+	Name string `json:"name"`
+	Dir  bool   `json:"dir"`
+	Size int64  `json:"size"`
+}
+
+// MoveArgs are the args of library.move. To is a folder, "" is the music folder.
+type MoveArgs struct {
+	Paths []string `json:"paths"`
+	To    string   `json:"to"`
+}
+
+// MkdirArgs are the args of library.mkdir.
+type MkdirArgs struct {
+	Path string `json:"path"`
 }
 
 // PlaylistData is the result of the playlist commands.

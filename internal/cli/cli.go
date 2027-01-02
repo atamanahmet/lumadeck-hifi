@@ -47,12 +47,13 @@ var commands = map[string]command{
 
 	"play-files":      {proto: "library.play", usage: "play-files <path>...", build: playFilesArgs, render: renderState},
 	"delete":          {proto: "library.delete", usage: "delete <path>...", build: pathArgs, render: renderMessage("deleted")},
+	"rename":          {proto: "library.rename", usage: "rename <folder> <name>", build: renameArgs, render: renderMessage("renamed")},
 	"playlist":        {proto: "playlist.get", usage: "playlist", build: noParams, render: renderPlaylist},
 	"playlist-add":    {proto: "playlist.add", usage: "playlist-add <path>...", build: pathArgs, render: renderPlaylist},
 	"playlist-remove": {proto: "playlist.remove", usage: "playlist-remove <path>...", build: pathArgs, render: renderPlaylist},
 }
 
-var order = []string{"status", "play", "pause", "stop", "next", "prev", "seek", "volume", "shuffle", "eject", "disc", "select", "cover", "songs", "play-files", "delete", "playlist", "playlist-add", "playlist-remove", "watch"}
+var order = []string{"status", "play", "pause", "stop", "next", "prev", "seek", "volume", "shuffle", "eject", "disc", "select", "cover", "songs", "play-files", "delete", "rename", "playlist", "playlist-add", "playlist-remove", "watch"}
 
 // Run runs lumadeckctl with the given arguments and returns the exit code.
 // It exits 0 on success, 1 when the service answers with an error or cannot be

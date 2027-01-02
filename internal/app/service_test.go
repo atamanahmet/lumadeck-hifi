@@ -435,6 +435,26 @@ func TestNewStateDropsTheUnsentPositionOfThePreviousSong(t *testing.T) {
 	}
 }
 
+func TestLengthOfThePlayingFileComesFromTheAudioPlayer(t *testing.T) {
+	r := newRig(discOf("a", 3), nil)
+	r.svc.PlayFiles([]string{"a.mp3", "b.mp3"}, 0)
+	r.svc.onAudio(AudioEvent{Kind: AudioStarted, Path: "a.mp3"})
+	sub := r.svc.Subscribe()
+	r.svc.SetTopics(sub, TopicState)
+	sub.Take()
+
+	r.svc.onAudio(AudioEvent{Kind: AudioLength, Path: "other.mp3", Length: time.Second})
+	r.svc.onAudio(AudioEvent{Kind: AudioLength, Path: "a.mp3", Length: 3 * time.Minute})
+
+	if u := sub.Take(); u.State == nil || u.State.Length != 3*time.Minute {
+		t.Errorf("state update = %+v, want length 3m", u.State)
+	}
+	r.svc.Next()
+	if got := r.svc.State().Length; got != 0 {
+		t.Errorf("length of the next file = %v, want unknown", got)
+	}
+}
+
 func TestSubscriberOnlyGetsItsTopics(t *testing.T) {
 	r := newRig(discOf("a", 3), nil)
 	sub := r.svc.Subscribe()

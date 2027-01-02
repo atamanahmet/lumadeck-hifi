@@ -10,7 +10,7 @@ import (
 	"github.com/atamanahmet/lumadeck-hifi/internal/domain"
 )
 
-// Delete removes songs, pictures, and folders with everything in them. Nothing is
+// Delete removes files, and folders with everything in them. Nothing is
 // removed unless every path is allowed. It is safe to call while Scan runs.
 func (f *Folder) Delete(paths []string) error {
 	root, err := os.OpenRoot(f.root)
@@ -32,22 +32,17 @@ func (f *Folder) Delete(paths []string) error {
 	return nil
 }
 
-// deletable allows a folder, a song or a picture inside the root. The root itself,
-// hidden names and symbolic links are refused.
+// deletable allows a folder or a file inside the root. The root itself, the
+// playlist, hidden names and symbolic links are refused.
 func deletable(root *os.Root, p string) bool {
-	if !fs.ValidPath(p) || p == "." || strings.HasPrefix(p, ".") || strings.Contains(p, "/.") {
+	if !changeable(p) {
 		return false
 	}
 	fi, err := root.Lstat(filepath.FromSlash(p))
-	if err != nil {
-		return false
-	}
-	if fi.IsDir() {
-		return true
-	}
-	switch strings.ToLower(filepath.Ext(p)) {
-	case ".flac", ".jpg", ".jpeg", ".png":
-		return fi.Mode().IsRegular()
-	}
-	return false
+	return err == nil && (fi.IsDir() || fi.Mode().IsRegular())
+}
+
+// visible tells whether p is a path below the root with no hidden part.
+func visible(p string) bool {
+	return fs.ValidPath(p) && p != "." && !strings.HasPrefix(p, ".") && !strings.Contains(p, "/.")
 }

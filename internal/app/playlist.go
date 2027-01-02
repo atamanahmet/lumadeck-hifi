@@ -91,6 +91,19 @@ func (p *Playlist) Forget(removed []string) {
 	}
 }
 
+// Rename gives the songs of a renamed folder their new paths.
+func (p *Playlist) Rename(from, to string) {
+	_, err := p.change(func(list []string) ([]string, error) {
+		for i, path := range list {
+			list[i] = domain.Renamed(path, from, to)
+		}
+		return list, nil
+	})
+	if err != nil {
+		p.log.Warn("renamed songs keep the old path in the playlist", "error", err)
+	}
+}
+
 // change applies edit to the list and saves it when it differs.
 func (p *Playlist) change(edit func([]string) ([]string, error)) ([]string, error) {
 	p.mu.Lock()
