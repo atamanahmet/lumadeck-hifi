@@ -35,6 +35,7 @@ const (
 	repoURL         = "https://github.com/atamanahmet/lumadeck-hifi"
 	maxCoverBytes   = 150 << 10
 	maxCacheEntries = 50
+	volumeSaveDelay = time.Second
 )
 
 // songCounter joins the song lengths and the play counts for the service.
@@ -103,7 +104,8 @@ func run() error {
 		cache := metadata.NewCache(filepath.Join(filepath.Dir(cfg.StatePath), "meta"), maxCacheEntries)
 		opts = append(opts, app.WithMetadata(meta, cache))
 	}
-	svc := app.New(audio, drv, store, app.Config{}, nil, log, opts...)
+	volume := app.NewDelayedVolume(store, volumeSaveDelay, log)
+	svc := app.New(audio, drv, volume, app.Config{}, nil, log, opts...)
 
 	musicChanged := make(chan struct{}, 1)
 	watcher, err := inotify.New()
@@ -191,6 +193,9 @@ func run() error {
 	wg.Wait()
 	svc.Stop()
 	audio.Close()
+	if err := volume.Flush(); err != nil {
+		log.Warn("volume not saved", "error", err)
+	}
 	log.Info("stopped")
 	return err
 }
