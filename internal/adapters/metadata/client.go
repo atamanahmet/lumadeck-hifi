@@ -24,6 +24,7 @@ const (
 	maxReleases    = 10
 	maxLookupBody  = 2 << 20
 	sectorOffset   = 150
+	busyTries      = 8
 )
 
 var idPattern = regexp.MustCompile(`^[0-9a-zA-Z-]{1,64}$`)
@@ -36,7 +37,10 @@ type Client struct {
 	maxCover int64
 	mbURL    string
 	caaURL   string
-	gap      time.Duration
+	lrclib   string
+	// exactWait limits the exact lyrics lookup, so the search has time left.
+	exactWait time.Duration
+	gap       time.Duration
 
 	mu   sync.Mutex
 	last time.Time
@@ -46,7 +50,7 @@ type Client struct {
 // MusicBrainz asks. Covers bigger than maxCover bytes are ignored.
 func NewClient(agent string, maxCover int64) *Client {
 	return &Client{
-		http:     &http.Client{},
+		http:     &http.Client{CheckRedirect: trustedRedirect},
 		agent:    agent,
 		maxCover: maxCover,
 		mbURL:    musicBrainzURL,
@@ -62,11 +66,8 @@ func (c *Client) Lookup(ctx context.Context, d domain.Disc) ([]domain.Release, e
 	if err != nil {
 		return nil, err
 	}
-	if err := c.wait(ctx); err != nil {
-		return nil, err
-	}
 	url := c.mbURL + "/ws/2/discid/-?cdstubs=no&fmt=json&inc=recordings+artist-credits&toc=" + toc
-	body, status, err := c.get(ctx, url, maxLookupBody)
+	body, status, err := c.musicBrainz(ctx, url)
 	if err != nil {
 		return nil, err
 	}
@@ -84,6 +85,21 @@ func (c *Client) Lookup(ctx context.Context, d domain.Disc) ([]domain.Release, e
 		return nil, fmt.Errorf("musicbrainz answer: %w", err)
 	}
 	return resp.releases(len(d.Tracks)), nil
+}
+
+// musicBrainz asks once per second until the service is not busy. After the last
+// try it returns domain.ErrServiceBusy.
+func (c *Client) musicBrainz(ctx context.Context, url string) ([]byte, int, error) {
+	for range busyTries {
+		if err := c.wait(ctx); err != nil {
+			return nil, 0, err
+		}
+		body, status, err := c.get(ctx, url, maxLookupBody)
+		if err != nil || status != http.StatusServiceUnavailable {
+			return body, status, err
+		}
+	}
+	return nil, 0, domain.ErrServiceBusy
 }
 
 // Cover downloads the front cover of a release. It returns domain.ErrNoCover

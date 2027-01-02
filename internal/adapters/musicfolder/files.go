@@ -13,7 +13,7 @@ import (
 )
 
 // Files lists one folder, "" is the music folder. Hidden names, links, the
-// playlist are left out.
+// playlist and the lyrics of a listed song are left out.
 func (f *Folder) Files(folder string) ([]domain.FileEntry, error) {
 	root, err := os.OpenRoot(f.root)
 	if err != nil {
@@ -27,10 +27,16 @@ func (f *Folder) Files(folder string) ([]domain.FileEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+	lyrics := map[string]bool{}
+	for _, d := range found {
+		if d.Type().IsRegular() && isSong(d.Name()) {
+			lyrics[lyricsPath(d.Name())] = true
+		}
+	}
 	var entries []domain.FileEntry
 	for _, d := range found {
 		name := d.Name()
-		if strings.HasPrefix(name, ".") || path.Join(folder, name) == domain.PlaylistFile {
+		if strings.HasPrefix(name, ".") || lyrics[name] || path.Join(folder, name) == domain.PlaylistFile {
 			continue
 		}
 		info, err := d.Info()
@@ -65,12 +71,4 @@ func (f *Folder) Mkdir(p string) error {
 		return fmt.Errorf("%q: %w", p, domain.ErrNameTaken)
 	}
 	return err
-}
-
-func isFolder(root *os.Root, folder string) bool {
-	if !visible(folder) {
-		return false
-	}
-	info, err := root.Lstat(filepath.FromSlash(folder))
-	return err == nil && info.IsDir()
 }

@@ -76,3 +76,21 @@ func TestPlayFilesSendsThePathsAndPlaylistPrintsThem(t *testing.T) {
 		t.Errorf("play-files with no path exit = %d, want 2", r.code)
 	}
 }
+
+func TestAllLyricsGoesOnAfterAFailedSong(t *testing.T) {
+	f := startFake(t, func(r request, _ net.Conn) string {
+		switch {
+		case r.Args["path"] == "a.flac":
+			return `"ok":false,"error":{"code":"no_network","message":"down"}`
+		case r.Args["path"] == "b.flac":
+			return `"ok":true,"result":{"lines":[{"ms":0,"text":"x"}]}`
+		}
+		return `"ok":true,"result":{"songs":[` + song("a.flac") + `,` + song("b.flac") + `],"total":2,"revision":1}`
+	})
+
+	r := run([]string{"-socket", f.path, "lyrics-all"}, nil)
+
+	if r.code == 0 || !strings.Contains(r.stdout, "lyrics for 1 of 2 songs") || !strings.Contains(r.err, "a.flac") {
+		t.Errorf("lyrics-all = %d %q %q, want the second song done and the first named", r.code, r.stdout, r.err)
+	}
+}

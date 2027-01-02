@@ -89,6 +89,12 @@ func (s *Server) execute(req protocol.Request, sub *app.Subscription) (any, func
 		return s.playFiles(req)
 	case "library.delete":
 		return s.deleteFiles(req)
+	case "art.search", "art.preview", "art.download":
+		return s.art(req)
+	case "lyrics.get":
+		return s.lyrics(req)
+	case "lyrics.shift":
+		return s.shiftLyrics(req)
 	case "library.rename":
 		return s.renameFile(req)
 	case "library.files":
@@ -239,6 +245,10 @@ func codeOf(err error) string {
 		return protocol.CodeNoSuchFile
 	case errors.Is(err, domain.ErrNameTaken):
 		return protocol.CodeNameTaken
+	case errors.Is(err, domain.ErrNoNetwork):
+		return protocol.CodeNoNetwork
+	case errors.Is(err, domain.ErrServiceBusy), errors.Is(err, domain.ErrLyricsBusy):
+		return protocol.CodeServiceBusy
 	case errors.Is(err, domain.ErrNotSeekable):
 		return protocol.CodeNotSeekable
 	case errors.Is(err, domain.ErrPlaylistFull):

@@ -1,6 +1,7 @@
 package musicfolder
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -26,6 +27,11 @@ func (f *Folder) Delete(paths []string) error {
 	for _, p := range paths {
 		if err := root.RemoveAll(filepath.FromSlash(p)); err != nil {
 			return err
+		}
+		if isSong(p) {
+			if err := root.Remove(filepath.FromSlash(lyricsPath(p))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
 		}
 		f.log.Info("deleted", "path", p)
 	}

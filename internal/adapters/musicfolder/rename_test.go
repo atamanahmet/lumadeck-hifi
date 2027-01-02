@@ -44,7 +44,23 @@ func TestRenameNeverReplacesAndStaysInside(t *testing.T) {
 	}
 }
 
-func TestFilesListsEverythingButHiddenNamesAndThePlaylist(t *testing.T) {
+func TestAMovedSongTakesItsLyricsAlong(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "A/1.flac", header)
+	write(t, root, "A/1.lrc", []byte("[00:01.00]line"))
+	write(t, root, "B/cover.jpg", []byte("x"))
+	f := New(root, nil, slog.Default())
+
+	if err := f.Rename("A/1.flac", "B/One.flac"); err != nil {
+		t.Fatalf("Rename error = %v, want nil", err)
+	}
+
+	if text, ok, err := f.Lyrics("B/One.flac"); err != nil || !ok || text == "" {
+		t.Errorf("Lyrics = %q %v %v, want the moved text", text, ok, err)
+	}
+}
+
+func TestFilesListsEverythingButHiddenNamesThePlaylistAndSongLyrics(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "song.flac", header)
 	write(t, root, "song.lrc", []byte("x"))
@@ -66,7 +82,7 @@ func TestFilesListsEverythingButHiddenNamesAndThePlaylist(t *testing.T) {
 	for _, entry := range entries {
 		names = append(names, entry.Name)
 	}
-	if want := []string{"Album", "junk.tmp", "lost.lrc", "song.flac", "song.lrc"}; !slices.Equal(names, want) {
+	if want := []string{"Album", "junk.tmp", "lost.lrc", "song.flac"}; !slices.Equal(names, want) {
 		t.Errorf("names = %v, want %v", names, want)
 	}
 	if err := f.Delete([]string{"Saved.m3u"}); !errors.Is(err, domain.ErrNoSuchFile) {

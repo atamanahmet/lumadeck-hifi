@@ -24,6 +24,8 @@ const (
 	CodeNoCover            = "no_cover"
 	CodeNoSuchFile         = "no_such_file"
 	CodeNameTaken          = "name_taken"
+	CodeNoNetwork          = "no_network"
+	CodeServiceBusy        = "service_busy"
 	CodePlaylistFull       = "playlist_full"
 	CodeNotSeekable        = "not_seekable"
 	CodeInternal           = "internal"
@@ -329,6 +331,60 @@ type MoveArgs struct {
 // MkdirArgs are the args of library.mkdir.
 type MkdirArgs struct {
 	Path string `json:"path"`
+}
+
+// ArtArgs are the args of art.search, art.preview and art.download.
+type ArtArgs struct {
+	Query   string `json:"query"`
+	Kind    string `json:"kind"`
+	Folder  string `json:"folder"`
+	Release string `json:"release"`
+	ID      string `json:"id"`
+}
+
+// ArtSearchData is the result of art.search.
+type ArtSearchData struct {
+	Releases []ArtReleaseData `json:"releases"`
+}
+
+// ArtReleaseData is one release with its pictures.
+type ArtReleaseData struct {
+	ID      string         `json:"id"`
+	Title   string         `json:"title"`
+	Format  string         `json:"format"`
+	Country string         `json:"country"`
+	Date    string         `json:"date"`
+	Label   string         `json:"label"`
+	Images  []ArtImageData `json:"images"`
+}
+
+// ArtImageData names one picture.
+type ArtImageData struct {
+	ID string `json:"id"`
+}
+
+// LyricsArgs are the args of lyrics.get.
+type LyricsArgs struct {
+	Path string `json:"path"`
+}
+
+// LyricsShiftArgs are the args of lyrics.shift. A positive MS shows the lines later.
+type LyricsShiftArgs struct {
+	Path string `json:"path"`
+	MS   *int   `json:"ms"`
+}
+
+// LyricsData is the result of lyrics.get and lyrics.shift. ShiftMS is already in
+// the line times.
+type LyricsData struct {
+	Lines   []LyricLineData `json:"lines"`
+	ShiftMS int64           `json:"shift_ms"`
+}
+
+// LyricLineData is one line and the position in the song at which it starts.
+type LyricLineData struct {
+	MS   int64  `json:"ms"`
+	Text string `json:"text"`
 }
 
 // PlaylistData is the result of the playlist commands.

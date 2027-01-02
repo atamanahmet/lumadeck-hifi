@@ -46,7 +46,7 @@ Rules:
 ## 4. Data types
 Times are integers in milliseconds. Track numbers are 1 based, as printed on a CD.
 
-The player plays from one of two sources: the CD, or FLAC files in its music folder. A song `path` is relative to the music folder with `/` between parts, for example `Test Album/01 Test Song.flac`.
+The player plays from one of two sources: the CD, or music files in its music folder. A song `path` is relative to the music folder with `/` between parts, for example `Test Album/01 Test Song.flac`.
 
 State, sent whole every time (so a client that missed events or just reconnected is correct after the next one):
 
@@ -55,6 +55,7 @@ State, sent whole every time (so a client that missed events or just reconnected
       "track": null,
       "position_ms": 0,
       "volume": 80,
+      "volume_max": 100,
       "shuffle": false,
       "drive": "ready",
       "disc_id": "…",
@@ -68,10 +69,11 @@ State, sent whole every time (so a client that missed events or just reconnected
 |---|---|
 | `status` | `stopped`, `loading`, `playing`, `paused` |
 | `volume` | 0 to 100 |
+| `volume_max` | 1 to 100, the highest level that may be set |
 | `shuffle` | `true` or `false` |
 | `source` | `cd` or `files`. It is `cd` whenever `status` is `stopped` |
 | `path` | the file that is loading, playing or paused, or `null` |
-| `song` | with `path`: `{title, artist, album, length_ms}` of that file, `artist`, `album` and `length_ms` may be `null`. Else `null` |
+| `song` | with `path`: `{title, artist, album, length_ms}` of that file, `artist`, `album` and `length_ms` may be `null`. When the library has no length for the file, `length_ms` is `null` until the audio player has read it, then a new `state` is sent. Else `null` |
 | `track` | current CD track number, or `null`. Always `null` with `source` `files` |
 | `position_ms` | position when the snapshot was made |
 | `drive` | `ready`, `no_disc`, `reading` (TOC is being read), `lost`, `not_answering` |
@@ -112,19 +114,19 @@ Song:
 | `genres` | every `GENRE` tag, at most 8, empty when there is none. After a `library` event with a new `revision`, build the genre list again |
 | `year` | first four digits of the `DATE` tag, else `null` |
 | `number` | leading digits of the `TRACKNUMBER` tag, else `null` |
-| `length_ms` | from the FLAC header, `null` when the file does not say |
+| `length_ms` | from the FLAC header or the MP3 frames, `null` when the file does not say or is neither |
 | `plays` | times played, see Play counts |
 | `added` | when the file was created on the player, or its last change when the system cannot tell, in milliseconds since 1970 |
 
 Music folder:
-- Only files ending in `.flac` (any letter case) are songs, at any depth. Files and folders whose name starts with `.` are skipped, so are files with a broken FLAC header and names that are not UTF-8. A tag longer than 1 KiB is ignored.
+- Only files ending in `.flac`, `.mp3`, `.wav`, `.ogg`, `.opus`, `.m4a` or `.aac` (any letter case) are songs, at any depth. Tags and length are read from FLAC and MP3 (ID3v2, else ID3v1) only, so any other song has its file name as title and no artist, album, genre, year, number or length. An MP3 with no tags or a broken one is listed the same way. Files and folders whose name starts with `.` are skipped, so are files with a broken FLAC header and names that are not UTF-8. A tag longer than 1 KiB is ignored.
 - Symbolic links inside the folder are not followed. A path is accepted only when it is a song of the library, so no path can leave the music folder.
 - The service watches the folder and reads new or changed files after it has been quiet for a few seconds. No restart or rescan command is needed. Until the first scan ends, the library can be empty, and a `library` event follows.
 - Sorting, searching and album grouping are the client's job.
 
 Play counts: a song counts once per start, when half of it or 4 minutes were heard, whichever comes first. Paused time does not count. Counts survive restarts and rescans. They belong to the path, so a renamed or moved file starts at 0.
 
-Playlist: there is one, kept as `Saved.m3u` in the music folder, one path per line. It holds at most 500 paths, and less when the paths are very long (200 KiB as JSON), so it always fits one line and one `library.play`. A path stays in the list when its file is gone, unless `library.delete` removed it. Clients hide paths that are not in the library. `#EXT` lines of a file edited by hand are dropped at the next change, and a hand edit sends no event.
+Playlist: there is one, kept as `Saved.m3u` in the music folder, one path per line. It holds at most 500 paths, and less when the paths are very long (200 KiB as JSON), so it always fits one line and one `library.play`. A path stays in the list when its file is gone, unless `library.delete` removed it. `library.rename` changes the paths in the list. Clients hide paths that are not in the library. `#EXT` lines of a file edited by hand are dropped at the next change, and a hand edit sends no event.
 
 ## 5. Commands
 | Command | Args | Result | Errors |
@@ -137,6 +139,8 @@ Playlist: there is one, kept as `Saved.m3u` in the music folder, one path per li
 | `player.stop` | | state | |
 | `player.seek` | `{position_ms}` | state | `invalid_args`, `not_seekable`, `busy` |
 | `player.volume` | `{level}` 0 to 100 | state | `invalid_args`, `player_unavailable` |
+| `player.volume_max` | `{max}` 1 to 100 | state | `invalid_args`, `player_unavailable` |
+| `player.volume_range` | `{}` or `{min_db, max_db}` | `{min_db, max_db}` | `invalid_args`, `player_unavailable` |
 | `player.shuffle` | `{enabled}` | state | `invalid_args` |
 | `player.next` | | state | `no_disc`, `no_such_track`, `busy` |
 | `player.prev` | | state | `no_disc`, `no_such_track`, `busy` |
@@ -147,6 +151,15 @@ Playlist: there is one, kept as `Saved.m3u` in the music folder, one path per li
 | `library.songs` | `{offset?}` | `{songs, total, revision}` | `invalid_args` |
 | `library.play` | `{paths, index?}` | state | `invalid_args`, `no_such_file`, `player_unavailable`, `busy` |
 | `library.delete` | `{paths}` | `{}` | `invalid_args`, `no_such_file` |
+| `library.rename` | `{path, name}` | `{}` | `invalid_args`, `no_such_file`, `name_taken` |
+| `library.files` | `{folder?, offset?}` | `{entries, total}` | `invalid_args`, `no_such_file` |
+| `library.move` | `{paths, to}` | `{}` | `invalid_args`, `no_such_file`, `name_taken` |
+| `library.mkdir` | `{path}` | `{}` | `invalid_args`, `no_such_file`, `name_taken` |
+| `art.search` | `{query, kind}` | `{releases}` | `invalid_args`, `no_network`, `service_busy` |
+| `art.preview` | `{release, id}` | `{mime, data}` | `invalid_args`, `no_such_file`, `no_network` |
+| `art.download` | `{folder, kind, release, id}` | `{}` | `invalid_args`, `no_such_file`, `no_network` |
+| `lyrics.get` | `{path}` | `{lines}` | `no_such_file`, `no_network`, `service_busy` |
+| `lyrics.shift` | `{path, ms}` | `{lines, shift_ms}` | `invalid_args`, `no_such_file` |
 | `playlist.get` | | `{paths}` | |
 | `playlist.add` | `{paths}` | `{paths}` | `invalid_args`, `no_such_file`, `playlist_full` |
 | `playlist.remove` | `{paths}` | `{paths}` | `invalid_args` |
@@ -161,7 +174,9 @@ Meaning:
 - `busy`: while `status` is `loading`, only track changes are refused (`player.play` with a track, `player.next`, `player.prev`). Do not queue them. `library.play` is refused too. `player.pause`, `player.stop`, `player.volume`, `player.shuffle` and `drive.eject` are accepted. Not tested on the drive.
 - `player.pause` while `loading`: the service remembers it, and when loading ends the status becomes `paused`, not `playing`. Not tested with `mpv`.
 - `player.seek`: files only, moves to `position_ms` of the current song, playing or paused. A position past the end ends the song. Clients send it when the user lets go of the bar, not while dragging. A `position` event follows.
-- `player.volume`: sets the level and succeeds when the level is already set. It is the `mpv` software volume, 0 to 100, no boost. The last level is remembered after a restart and used as the default (user). Where it is stored is not decided.
+- `player.volume_range`: without args it reads, with both it sets. `min_db` (default -60) and `max_db` (default 0) are whole numbers from -750 to 0, in dB below full output, `min_db` below `max_db`. Applies to what plays and is kept after a restart. No event follows.
+- `player.volume_max`: the highest level `player.volume` may set, 100 until changed and kept after a restart. A higher level asked for gives `max`. A louder volume comes down at once. A gateway must allow it only to admins.
+- `player.volume`: sets the level and succeeds when the level is already set. It is a software volume, 0 to 100, no boost. Equal steps sound equal: 1 plays at `min_db` and 100 at `max_db` of `player.volume_range`, 0 is silent. The last level is remembered after a restart and used as the default (user). Where it is stored is not decided.
 - `player.shuffle`: with shuffle on, `player.next` picks a random track that was not played yet, and `player.prev` goes back through the tracks already played. When every track was played, `player.next` returns `no_such_track`. Turning shuffle off keeps the current track and continues in order from it. Proposed, not decided.
 - `drive.eject`: stops CD playback first. File playback goes on. Afterwards `drive` becomes `no_disc`. A disc change or a drive error does not stop file playback either.
 - `disc.select`: picks another release from `candidates`. The service uses the first match until a client selects one, and remembers the choice for this disc. The reply is the disc right after the change: `has_cover` is `false` until the cover of the new release is loaded, and a `disc` event follows. `invalid_args` when `release` is missing or not in `candidates`.
@@ -169,8 +184,18 @@ Meaning:
 - Metadata never blocks playback. A `disc` event is sent when the lookup ends and again when the cover is loaded. The service does not retry a failed lookup until the disc changes.
 - `library.songs`: songs in a fixed order (folder by folder, clients sort as they like), starting at `offset` (0 when left out), as many as fit well under the line limit. `total` is the number of songs. An `offset` at or past `total` gives an empty list. The client asks again until it has `total`, and starts over when `revision` differs. Compare `revision` only for equality.
 - `library.play`: plays `paths` in the order given (1 to 500, repeats allowed), starting at `paths[index]` (0 based, 0 when left out), and stops after the last one. If any path is not a song, `no_such_file` is returned and nothing changes. `player.pause`, `player.stop`, `player.next`, `player.prev`, `player.volume` and `player.shuffle` work on these songs as on a disc. If a file cannot be played when its turn comes, playback stops and `state.error` says why. No gapless playback.
-- `library.delete`: removes 1 to 500 paths from the SD card. A path is a song, a picture (`.jpg`, `.jpeg` or `.png`, such as a cover), or a folder, which goes with everything in it, also files that are not songs. The music folder itself, hidden names and symbolic links are refused. If any path is refused, `no_such_file` is returned and nothing is removed. There is no undo. Playback stops when the current file is deleted, other deleted files leave the queue. Deleted songs also leave the playlist and lose their play counts. A `library` event follows when the song list changes, so not after only a picture is deleted.
-- Roles: the player has none, its socket trusts whoever can open it. A gateway must allow `library.delete`, `playlist.remove` and `anim.remove` only to admins, adding is for users. Clients ask the user to confirm before they send a delete.
+- `library.delete`: removes 1 to 500 paths from the SD card. A path is any file, or a folder, which goes with everything in it. The music folder itself, `Saved.m3u`, hidden names and symbolic links are refused. The `.lrc` of a deleted song goes with it. If any path is refused, `no_such_file` is returned and nothing is removed. There is no undo. Playback stops when the current file is deleted, other deleted files leave the queue. Deleted songs also leave the playlist and lose their play counts. A `library` event follows when the song list changes, so not after only a picture is deleted.
+- `library.rename`: gives the file or folder `path` the new last part `name`, for a file with its ending. `name` is at most 255 bytes, printable, with no `/` or `\` and no leading dot, else `invalid_args`. The music folder itself, `Saved.m3u`, hidden names and symbolic links are `no_such_file`. The `.lrc` of a renamed or moved song goes with it. If anything beside it has that name, `name_taken`. Nothing is merged or replaced. Playback goes on. The queue, the playlist and the play counts follow the new path, and a `library` event follows.
+- `library.files`: one folder of the music folder, `folder` empty or left out is the music folder itself. Each entry is `{name, dir, size}`, `size` in bytes, 0 for a folder. Every file is listed, also those that are not songs, but not hidden names, symbolic links, `Saved.m3u` or the `.lrc` of a listed song. `total` counts all entries, ask again with `offset` when fewer came.
+- `library.move`: moves 1 to 500 files or folders into the folder `to`, empty is the music folder. Nothing moves unless every one can, nothing is replaced. A folder into itself is `invalid_args`. Queue, playlist and play counts follow as for `library.rename`.
+- `library.mkdir`: makes the folder `path`, its parent must exist.
+- `art.search`: finds pictures on MusicBrainz and the Cover Art Archive. `query` is free text (artist and album, at most 200 bytes), `kind` is `cover` or `booklet`. Each release is `{id, title, format, country, date, label, images: [{id}]}`, unknown values are empty strings. Only releases with a picture of the kind (`Front` or `Booklet`), at most 8, images in the order of the archive. When time runs out the reply holds what was found.
+- `art.preview`: the 250 px picture, `data` is base64.
+- `art.download`: saves the 1200 px picture into `folder`, never replacing a file. A `cover` is `cover.jpg` when the folder has no `cover.jpg` or `cover.png`, else the first free `art-N.jpg` from 2. A `booklet` page is the number after the highest `booklet-NN.jpg`. A booklet picture at least 1.8 times as wide as high is cut in the middle and saved as two, left first. `folder` follows the rules of `library.rename` for `path`. No event follows.
+- `lyrics.get`: timed lyrics of the song `path`. Each line is `{ms, text}`, in time order, `ms` from the start of the song, `text` empty for a pause. `lines` is empty when there are none. The first call asks LRCLIB, takes the timed lyrics closest to the length of the song, at most 10 seconds off, and saves them as `.lrc` beside the song, later calls read the file. It blocks only its own connection, for about 20 seconds at most. With `metadata_lookup: false` only saved lyrics are given. Clients show the line of the `position` events and count the time between them themselves.
+- `lyrics.shift`: moves all lines of the saved lyrics of `path`. `ms` is -10000 to 10000, positive shows them later, 0 undoes it. It is not added to an earlier shift. It is kept in the `.lrc` as its `[offset:]` tag. `lyrics.get` and `lyrics.shift` give `shift_ms`, which is already in the line times. A song without saved lyrics is `no_such_file`. A gateway must allow it only to admins.
+- The `art` commands answer within about 30 seconds and hold up only their own connection. A client that sends one command at a time should give them their own connection. With `metadata_lookup: false` they answer `no_network`.
+- Roles: the player has none, its socket trusts whoever can open it. A gateway must allow `library.delete`, `library.rename`, `library.files`, `library.move`, `library.mkdir`, `art.download`, `art.search`, `art.preview`, `playlist.remove` and `anim.remove` only to admins, adding is for users. Clients ask the user to confirm before they send a delete.
 - `playlist.add`: puts paths at the end and skips those already there. It adds all or none.
 - `playlist.remove`: paths that are not in the list are ignored.
 
@@ -206,6 +231,9 @@ Meaning:
 | `player_unavailable` | the service cannot reach `mpv` |
 | `no_cover` | no cover for this disc |
 | `no_such_file` | the path is not a song of the library, or the file cannot be played |
+| `name_taken` | the new name of `library.rename`, `library.move` or `library.mkdir` is already used |
+| `no_network` | MusicBrainz or the Cover Art Archive cannot be reached |
+| `service_busy` | MusicBrainz refused every try, try again later |
 | `playlist_full` | the playlist limit is reached |
 | `not_seekable` | no file is playing or paused, the CD cannot seek |
 | `internal` | a bug. The message helps the log, not the client |
@@ -224,10 +252,10 @@ There is no automatic retry and no USB reset anywhere in the service. After `dri
 
     -> {"v":1,"id":"1","cmd":"subscribe"}
     <- {"v":1,"id":"1","ok":true,"result":{}}
-    <- {"v":1,"event":"state","data":{"status":"stopped","track":null,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null,"song":null}}
+    <- {"v":1,"event":"state","data":{"status":"stopped","track":null,"position_ms":0,"volume":80,"volume_max":100,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null,"song":null}}
     -> {"v":1,"id":"2","cmd":"player.play","args":{"track":3}}
-    <- {"v":1,"id":"2","ok":true,"result":{"status":"loading","track":3,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null,"song":null}}
-    <- {"v":1,"event":"state","data":{"status":"playing","track":3,"position_ms":0,"volume":80,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null,"song":null}}
+    <- {"v":1,"id":"2","ok":true,"result":{"status":"loading","track":3,"position_ms":0,"volume":80,"volume_max":100,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null,"song":null}}
+    <- {"v":1,"event":"state","data":{"status":"playing","track":3,"position_ms":0,"volume":80,"volume_max":100,"shuffle":false,"drive":"ready","disc_id":"d41d","error":null,"source":"cd","path":null,"song":null}}
     <- {"v":1,"event":"position","data":{"track":3,"position_ms":1000,"path":null}}
     -> {"v":1,"id":"3","cmd":"player.next"}
     <- {"v":1,"id":"3","ok":false,"error":{"code":"busy","message":"track change in progress"}}
@@ -239,4 +267,4 @@ There is no automatic retry and no USB reset anywhere in the service. After `dri
 - Seek and repeat. Not in v1.
 - Volume: where the last level is stored.
 - Shuffle: the exact rules above, and the gap between tracks (see the handoff).
-- Formats other than FLAC.
+- Formats other than FLAC, MP3, WAV, Ogg, Opus, M4A and AAC.

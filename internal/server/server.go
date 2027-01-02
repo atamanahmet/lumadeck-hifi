@@ -73,6 +73,8 @@ type Options struct {
 	Library        Library
 	Playlist       Playlist
 	Plays          Plays
+	Art            Art
+	Lyrics         Lyrics
 	Loudness       Loudness
 	Name           string
 	Version        string

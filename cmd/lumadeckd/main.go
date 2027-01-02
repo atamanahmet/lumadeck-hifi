@@ -96,8 +96,10 @@ func run() error {
 	audio := mpv.New(audioConfig, nil)
 	changed := make(chan struct{}, 1)
 	opts := []app.Option{app.WithDiscChanges(changed)}
+	agent := "lumadeck-hifi/" + version + " ( " + repoURL + " )"
+	var meta *metadata.Client
 	if cfg.MetadataLookup {
-		meta := metadata.NewClient("lumadeck-hifi/"+version+" ( "+repoURL+" )", maxCoverBytes)
+		meta = metadata.NewClient(agent, maxCoverBytes)
 		cache := metadata.NewCache(filepath.Join(filepath.Dir(cfg.StatePath), "meta"), maxCacheEntries)
 		opts = append(opts, app.WithMetadata(meta, cache))
 	}
@@ -138,6 +140,14 @@ func run() error {
 		Playlist:       playlist,
 		Plays:          plays,
 	}
+	if meta != nil {
+		options.Art = app.NewArt(meta, folder)
+	}
+	var lyrics app.LyricsSource
+	if cfg.MetadataLookup {
+		lyrics = metadata.NewLyricsClient(agent)
+	}
+	options.Lyrics = app.NewLyrics(lyrics, folder, log)
 	options.Loudness = app.NewLoudness(audio, ranges, log)
 	srv := server.New(svc, options, log)
 

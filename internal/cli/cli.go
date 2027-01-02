@@ -48,12 +48,13 @@ var commands = map[string]command{
 	"play-files":      {proto: "library.play", usage: "play-files <path>...", build: playFilesArgs, render: renderState},
 	"delete":          {proto: "library.delete", usage: "delete <path>...", build: pathArgs, render: renderMessage("deleted")},
 	"rename":          {proto: "library.rename", usage: "rename <folder> <name>", build: renameArgs, render: renderMessage("renamed")},
+	"lyrics":          {proto: "lyrics.get", usage: "lyrics <path>", build: lyricsArgs, render: renderLyrics},
 	"playlist":        {proto: "playlist.get", usage: "playlist", build: noParams, render: renderPlaylist},
 	"playlist-add":    {proto: "playlist.add", usage: "playlist-add <path>...", build: pathArgs, render: renderPlaylist},
 	"playlist-remove": {proto: "playlist.remove", usage: "playlist-remove <path>...", build: pathArgs, render: renderPlaylist},
 }
 
-var order = []string{"status", "play", "pause", "stop", "next", "prev", "seek", "volume", "shuffle", "eject", "disc", "select", "cover", "songs", "play-files", "delete", "rename", "playlist", "playlist-add", "playlist-remove", "watch"}
+var order = []string{"status", "play", "pause", "stop", "next", "prev", "seek", "volume", "shuffle", "eject", "disc", "select", "cover", "songs", "lyrics", "lyrics-all", "play-files", "delete", "rename", "playlist", "playlist-add", "playlist-remove", "watch"}
 
 // Run runs lumadeckctl with the given arguments and returns the exit code.
 // It exits 0 on success, 1 when the service answers with an error or cannot be
@@ -90,6 +91,11 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 			return usageError(stderr, "songs")
 		}
 		run = func(c *client.Client) error { return listSongs(c, stdout, *asJSON) }
+	} else if name == "lyrics-all" {
+		if len(params) != 0 {
+			return usageError(stderr, "lyrics-all")
+		}
+		run = func(c *client.Client) error { return allLyrics(c, stdout) }
 	} else if name == "cover" {
 		if len(params) != 1 {
 			return usageError(stderr, "cover <file>")
@@ -207,6 +213,10 @@ func usage(w io.Writer) {
 		}
 		if n == "songs" {
 			fmt.Fprintln(w, "  songs            list all songs with play counts and lengths")
+			continue
+		}
+		if n == "lyrics-all" {
+			fmt.Fprintln(w, "  lyrics-all       fetch and save the lyrics of every song")
 			continue
 		}
 		if n == "watch" {
