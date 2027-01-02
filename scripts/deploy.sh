@@ -52,6 +52,15 @@ set -eu
 unit=$1
 shift
 echo "$sums" | sha256sum -c --quiet
+config=${XDG_CONFIG_HOME:-$HOME/.config}/lumadeck/player.json
+if [ "$unit" = lumadeckd ] && [ -f "$config" ]; then
+    device=$(sed -n 's/.*"drive_device"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$config")
+    if [ -n "$device" ] && [ ! -e "$device" ]; then
+        echo "error: drive_device in $config does not exist: $device" >&2
+        echo "remove that line to use /dev/cdrom, or plug in that drive, then run again" >&2
+        exit 1
+    fi
+fi
 for name; do
     chmod +x "$name.new"
     mv -f "$name.new" "$name"

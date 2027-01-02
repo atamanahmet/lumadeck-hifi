@@ -10,13 +10,14 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 const (
 	defaultAudioDevice    = "alsa/plughw:CARD=sndrpihifiberry"
 	defaultCacheBytes     = 20 << 20
 	defaultMaxConnections = 8
-	byIDPrefix            = "/dev/disk/by-id/"
+	defaultDriveDevice    = "/dev/cdrom"
 )
 
 var rawKernelName = regexp.MustCompile(`^/dev/(sr|scd)\d+$`)
@@ -52,11 +53,12 @@ func DefaultPath(env func(string) string, home string) string {
 	return filepath.Join(dirOr(env("XDG_CONFIG_HOME"), filepath.Join(home, ".config")), "lumadeck", "player.json")
 }
 
-// Load reads and checks the config file.
+// Load reads and checks the config file. A missing file at the default path
+// means all defaults.
 func Load(path string, env func(string) string, home string) (Config, error) {
 	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return Config{}, fmt.Errorf("config file %s not found, create it with at least drive_device", path)
+	if errors.Is(err, os.ErrNotExist) && path == DefaultPath(env, home) {
+		data, err = []byte("{}"), nil
 	}
 	if err != nil {
 		return Config{}, err
@@ -72,11 +74,15 @@ func Parse(data []byte, env func(string) string, home string) (Config, error) {
 	if err := dec.Decode(&f); err != nil {
 		return Config{}, fmt.Errorf("config is not valid: %w", err)
 	}
-	if err := checkDevice(f.DriveDevice); err != nil {
+	device := f.DriveDevice
+	if device == "" {
+		device = defaultDriveDevice
+	}
+	if err := checkDevice(device); err != nil {
 		return Config{}, err
 	}
 	c := Config{
-		DriveDevice: f.DriveDevice,
+		DriveDevice: device,
 		SocketPath:  f.SocketPath,
 		MPVSocket:   f.MPVSocket,
 		MPVBinary:   f.MPVBinary,
@@ -133,12 +139,10 @@ func (c *Config) fillSockets(runtimeDir string) error {
 
 func checkDevice(dev string) error {
 	switch {
-	case dev == "":
-		return fmt.Errorf("drive_device is required, use a link from ls -l %s", byIDPrefix)
 	case rawKernelName.MatchString(dev):
-		return fmt.Errorf("drive_device %s is a kernel name that changes when the drive reconnects, use a link from %s", dev, byIDPrefix)
-	case path.Clean(dev) != dev || path.Dir(dev)+"/" != byIDPrefix:
-		return fmt.Errorf("drive_device must be a link under %s", byIDPrefix)
+		return fmt.Errorf("drive_device %s is a kernel name that changes when the drive reconnects, remove it to use %s", dev, defaultDriveDevice)
+	case path.Clean(dev) != dev || !strings.HasPrefix(dev, "/dev/"):
+		return errors.New("drive_device must be a full path under /dev/")
 	}
 	return nil
 }

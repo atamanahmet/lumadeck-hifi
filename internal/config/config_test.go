@@ -1,13 +1,14 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-const device = "/dev/disk/by-id/usb-PIONEER_DVD-RW_DVRTD11RS_534142353130333134312020-0:0"
+const device = "/dev/disk/by-id/usb-TEST-0:0"
 
 func env(m map[string]string) func(string) string {
 	return func(k string) string { return m[k] }
@@ -37,6 +38,22 @@ func TestParseFillsDefaultsFromTheRuntimeAndHomeFolders(t *testing.T) {
 	}
 	if !c.MetadataLookup {
 		t.Error("metadata lookup = false, want true by default")
+	}
+}
+
+func TestParseUsesTheCurrentDriveLinkUnlessOneIsGiven(t *testing.T) {
+	e := env(map[string]string{"XDG_RUNTIME_DIR": "/r"})
+	for in, want := range map[string]string{
+		`{}`:                                "/dev/cdrom",
+		`{"drive_device":""}`:               "/dev/cdrom",
+		`{"drive_device":"/dev/my-drive"}`:  "/dev/my-drive",
+		`{"drive_device":"` + device + `"}`: device,
+	} {
+		c, err := Parse([]byte(in), e, "/h")
+
+		if err != nil || c.DriveDevice != want {
+			t.Errorf("Parse(%s) = drive %q, %v, want %q, nil", in, c.DriveDevice, err, want)
+		}
 	}
 }
 
@@ -85,14 +102,12 @@ func TestParseRejectsBadConfigs(t *testing.T) {
 	cases := []struct {
 		name, in, want string
 	}{
-		{"no device", `{}`, "drive_device is required"},
 		{"sr0", `{"drive_device":"/dev/sr0"}`, "kernel name"},
 		{"sr1", `{"drive_device":"/dev/sr1"}`, "kernel name"},
 		{"scd0", `{"drive_device":"/dev/scd0"}`, "kernel name"},
-		{"not by-id", `{"drive_device":"/dev/cdrom"}`, "must be a link under"},
-		{"climbs out of by-id", `{"drive_device":"/dev/disk/by-id/../../sr0"}`, "must be a link under"},
-		{"sub folder", `{"drive_device":"/dev/disk/by-id/x/y"}`, "must be a link under"},
-		{"only the folder", `{"drive_device":"/dev/disk/by-id/"}`, "must be a link under"},
+		{"not under dev", `{"drive_device":"/tmp/cdrom"}`, "under /dev/"},
+		{"climbs out of dev", `{"drive_device":"/dev/../tmp/x"}`, "under /dev/"},
+		{"only the folder", `{"drive_device":"/dev/"}`, "under /dev/"},
 		{"unknown key", `{"drive_device":"` + device + `","drive_devce":"x"}`, "not valid"},
 		{"not json", `drive_device`, "not valid"},
 		{"zero cache", `{"drive_device":"` + device + `","cache_bytes":0}`, "cache_bytes"},
@@ -117,11 +132,22 @@ func TestParseNeedsSocketPathsWhenThereIsNoRuntimeDir(t *testing.T) {
 	}
 }
 
-func TestLoadReportsAMissingFileClearly(t *testing.T) {
+func TestLoadUsesDefaultsWhenTheDefaultFileIsMissing(t *testing.T) {
+	home := t.TempDir()
+	e := env(map[string]string{"XDG_RUNTIME_DIR": "/r"})
+
+	c, err := Load(DefaultPath(e, home), e, home)
+
+	if err != nil || c.DriveDevice != "/dev/cdrom" {
+		t.Errorf("Load = drive %q, %v, want /dev/cdrom, nil", c.DriveDevice, err)
+	}
+}
+
+func TestLoadRejectsAMissingFileThatWasAskedFor(t *testing.T) {
 	_, err := Load(filepath.Join(t.TempDir(), "none.json"), env(nil), "/h")
 
-	if err == nil || !strings.Contains(err.Error(), "not found") {
-		t.Errorf("Load error = %v, want a not found message", err)
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Load error = %v, want file does not exist", err)
 	}
 }
 
